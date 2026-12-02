@@ -23,8 +23,8 @@
         </div>
       <% end %>
       </div>
-      <%= for category <- @show.categories do %>
-        <%= live_component(@socket, AwardsVoter.Web.AdminCategoryDetails, category: category) %>
+      <%= for {category, index} <- Enum.with_index(@show.categories) do %>
+        <%= Phoenix.Component.live_component(%{module: AwardsVoter.Web.AdminCategoryDetails, id: "category-#{index}", category: category}) %>
         <hr class="horizontal-rule">
       <% end %>
     <% end %>

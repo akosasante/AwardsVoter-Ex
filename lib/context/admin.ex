@@ -77,14 +77,6 @@ defmodule AwardsVoter.Context.Admin do
         Logger.error("Updated show changeset was invalid. Changeset=#{inspect changeset}")
         :error
 
-      error ->
-        Logger.error(
-          "Unexpected error occured while setting winner for show. Error=#{inspect error}. Show=#{
-            inspect show
-          }"
-        )
-
-        :error
     end
   end
 

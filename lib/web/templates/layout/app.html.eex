@@ -1,13 +1,13 @@
 <main role="main" class="text-yellow-900 mt-11 m-auto text-center">
-  <%= if get_flash(@conn, :info) do %>
+  <%= if Phoenix.Flash.get(@conn.assigns.flash, :info) do %>
   <div class="alert alert-info alert-dismissible flex flex-row content-between" role="alert">
-    <span class="block flex-auto"><%= get_flash(@conn, :info) %></span>
+    <span class="block flex-auto"><%= Phoenix.Flash.get(@conn.assigns.flash, :info) %></span>
     <button type="button" class="close align-self-end" data-dismiss="alert" aria-hidden="true">×</button>
   </div>
   <% end %>
-  <%= if get_flash(@conn, :error) do %>
+  <%= if Phoenix.Flash.get(@conn.assigns.flash, :error) do %>
     <div class="alert alert-danger alert-dismissible flex flex-row content-between" role="alert">
-      <span class="block flex-auto"><%= get_flash(@conn, :error) %></span>
+      <span class="block flex-auto"><%= Phoenix.Flash.get(@conn.assigns.flash, :error) %></span>
       <button type="button" class="close" data-dismiss="alert" aria-hidden="true">×</button>
     </div>
   <% end %>

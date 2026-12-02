@@ -22,8 +22,9 @@ defmodule AwardsVoter.Context.Models.ContestantTest do
 
   describe "Contestant.create/2" do
     test "returns applied changes if changeset is valid" do
-      assert {:ok, contestant} = Contestant.create(params_for(:contestant))
-      assert contestant = params_for(:contestant)
+      params = params_for(:contestant)
+      assert {:ok, contestant} = Contestant.create(params)
+      assert contestant.name == params.name
     end
 
     test "returns changeset errors if changeset is invalid" do

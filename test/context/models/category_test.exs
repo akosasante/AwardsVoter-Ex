@@ -22,8 +22,9 @@ defmodule AwardsVoter.Context.Models.CategoryTest do
 
   describe "Category.create/2" do
     test "returns applied changes if changeset is valid" do
-      assert {:ok, category} = Category.create(params_for(:category))
-      assert category = params_for(:category)
+      params = params_for(:category)
+      assert {:ok, category} = Category.create(params)
+      assert category.name == params.name
     end
 
     test "returns changeset errors if changeset is invalid" do

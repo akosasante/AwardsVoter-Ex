@@ -1,8 +1,5 @@
-// Firebase App (the core Firebase SDK) is always required and must be listed first
-import firebase from "firebase/app";
-
-// Add the Firebase products that you want to use
-import "firebase/auth";
+import {initializeApp} from "firebase/app";
+import {createUserWithEmailAndPassword, getAuth, signInWithEmailAndPassword} from "firebase/auth";
 
 // Pulled from firebase config settings
 // For Firebase JavaScript SDK v7.20.0 and later, `measurementId` is an optional field
@@ -16,18 +13,16 @@ const firebaseConfig = {
 };
 
 // Initialize Firebase
-firebase.initializeApp(firebaseConfig);
-
-const auth = firebase.auth();
+const auth = getAuth(initializeApp(firebaseConfig));
 
 export function signInWithEmailPassword(email, password) {
-    return auth.createUserWithEmailAndPassword(email, password).then(userCredential => {
+    return createUserWithEmailAndPassword(auth, email, password).then(userCredential => {
         console.log('signed up')
         return userCredential
     }).catch(err => {
         if (err.code === 'auth/email-already-in-use') {
             console.log('just signing in')
-            return auth.signInWithEmailAndPassword(email, password).then(userCredential => {
+            return signInWithEmailAndPassword(auth, email, password).then(userCredential => {
                 return userCredential
             })
         } else {

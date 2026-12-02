@@ -5,9 +5,8 @@ defmodule AwardsVoter.MixProject do
     [
       app: :awards_voter,
       version: "0.1.0",
-      elixir: "~> 1.7",
+      elixir: "~> 1.20",
       elixirc_paths: elixirc_paths(Mix.env()),
-      compilers: [:phoenix] ++ Mix.compilers(),
       start_permanent: Mix.env() == :prod,
       aliases: aliases(),
       deps: deps()
@@ -33,16 +32,18 @@ defmodule AwardsVoter.MixProject do
   # Type `mix help deps` for examples and options.
   defp deps do
     [
-      {:phoenix, "~> 1.5.4"},
+      {:phoenix, "~> 1.8"},
       {:phoenix_ecto, "~> 4.1"},
       {:postgrex, ">= 0.0.0"},
-      {:phoenix_live_view, "~> 0.13.0"},
-      {:floki, ">= 0.0.0", only: :test},
-      {:phoenix_html, "~> 2.11"},
+      {:phoenix_live_view, "~> 1.2"},
+      {:lazy_html, "~> 0.1", only: :test},
+      {:phoenix_html, "~> 4.4"},
+      {:phoenix_html_helpers, "~> 1.0"},
+      {:phoenix_view, "~> 2.0"},
       {:phoenix_live_reload, "~> 1.2", only: :dev},
-      {:phoenix_live_dashboard, "~> 0.2"},
-      {:telemetry_metrics, "~> 0.4"},
-      {:telemetry_poller, "~> 0.4"},
+      {:phoenix_live_dashboard, "~> 0.9"},
+      {:telemetry_metrics, "~> 1.0"},
+      {:telemetry_poller, "~> 1.0"},
       {:jason, "~> 1.0"},
       {:plug_cowboy, "~> 2.0"},
       {:credo, "~> 1.4", only: [:dev, :test], runtime: false},
@@ -51,9 +52,9 @@ defmodule AwardsVoter.MixProject do
       {:ex2ms, "~> 1.0"},
       {:ex_aws, "~> 2.1"},
       {:ex_aws_s3, "~> 2.0"},
-      {:hackney, "~> 1.9"},
+      {:hackney, "~> 4.0"},
       {:sweet_xml, "~> 0.6"},
-      {:tz, "~> 0.12.0"},
+      {:tz, "~> 0.28.0"}
     ]
   end
 

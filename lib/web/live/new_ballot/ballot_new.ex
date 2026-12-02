@@ -35,19 +35,16 @@ defmodule AwardsVoter.Web.BallotNew do
         {:existing, ballot}
     end
 
-    socket = if ballot_type == :blank_ballot_name do
-      put_flash(socket, :error, "Newly created ballots need a name, please")
+    flash = case ballot_type do
+      :new -> "Ballot created successfully."
+      :existing -> "Existing ballot opened."
+    end
+
+    socket = put_flash(socket, :info, flash)
+    socket = if redirect_to_view_ballot do
+      redirect(socket, to: Routes.ballot_path(socket, :get_ballot, ballot.id))
     else
-      flash = case ballot_type do
-        :new -> "Ballot created successfully."
-        :existing -> "Existing ballot opened."
-      end
-
-      redirect_to = if redirect_to_view_ballot, do: Routes.ballot_path(socket, :get_ballot, ballot.id), else: Routes.live_path(socket, AwardsVoter.Web.BallotEdit, ballot.id)
-
-      socket
-      |> put_flash(:info, flash)
-      |> push_redirect(to: redirect_to)
+      push_navigate(socket, to: Routes.live_path(socket, AwardsVoter.Web.BallotEdit, ballot.id))
     end
 
     {:noreply, socket}

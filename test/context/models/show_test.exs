@@ -22,8 +22,9 @@ defmodule AwardsVoter.Context.Models.ShowTest do
 
   describe "Show.create/2" do
     test "returns applied changes if changeset is valid" do
-      assert {:ok, show} = Show.create(params_for(:show))
-      assert show = params_for(:show)
+      params = params_for(:show)
+      assert {:ok, show} = Show.create(params)
+      assert show.name == params.name
     end
 
     test "returns changeset errors if changeset is invalid" do

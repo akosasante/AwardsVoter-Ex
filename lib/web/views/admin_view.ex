@@ -17,7 +17,7 @@ defmodule AwardsVoter.Web.AdminView do
     "#{day}/#{month}/#{year} at #{time}"
   end
 
-  def is_winner(category, contestant) do
+  def winner?(category, contestant) do
     winner = Map.get(category, :winner, nil)
 
     if !is_nil(winner) and Map.has_key?(category.winner, :name) do

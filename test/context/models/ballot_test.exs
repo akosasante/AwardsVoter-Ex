@@ -22,8 +22,9 @@ defmodule AwardsVoter.Context.Models.BallotTest do
 
   describe "Ballot.create/2" do
     test "returns applied changes if changeset is valid" do
-      assert {:ok, ballot} = Ballot.create(params_for(:ballot))
-      assert ballot = params_for(:ballot)
+      params = params_for(:ballot)
+      assert {:ok, ballot} = Ballot.create(params)
+      assert ballot.voter == params.voter
     end
 
     test "returns changeset errors if changeset is invalid" do

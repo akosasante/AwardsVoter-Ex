@@ -5,7 +5,7 @@
     <div class="bg-white p-0 pt-2 md:p-4 overflow-x-auto">
         <p><strong><%= Enum.count(@ballot.votes, fn vote -> vote.contestant end) %></strong> out of <strong><%= length(@show.categories) %></strong> votes cast in this ballot.</p>
         <%= if !@can_vote? do %>
-            <%= live_redirect "See scoreboard for this award show.", to: Routes.live_path(@conn, AwardsVoter.Web.Scoreboard, @show.id, current_ballot: @ballot.id), class: "font-bold text-yellow-400 hover:text-yellow-200" %>
+            <a href="<%= Routes.live_path(@conn, AwardsVoter.Web.Scoreboard, @show.id, current_ballot: @ballot.id) %>" data-phx-link="redirect" data-phx-link-state="push" class="font-bold text-yellow-400 hover:text-yellow-200">See scoreboard for this award show.</a>
         <% end %>
         <table class="min-w-full table-auto mt-4">
             <thead class="justify-between">

@@ -1,11 +1,14 @@
 defmodule AwardsVoter.Web.EditContestantDetails do
+  @moduledoc false
   use Phoenix.LiveComponent
 
   alias AwardsVoter.Context.Admin
   alias AwardsVoter.Context.Models.Contestant
 
   def render(assigns) do
-    AwardsVoter.Web.AdminView.render_edit_page("edit_contestant_details.html", assigns)
+    ~H"""
+    <div>{AwardsVoter.Web.AdminView.render_edit_page("edit_contestant_details.html", assigns)}</div>
+    """
   end
 
   def update(
@@ -20,9 +23,7 @@ defmodule AwardsVoter.Web.EditContestantDetails do
         else
           assign(socket, :contestant_changeset, nil)
         end
-      selected_contestant -> assign_new(socket, :contestant_changeset, fn ->
-        Contestant.to_changeset(selected_contestant)
-      end)
+      selected_contestant -> assign(socket, :contestant_changeset, Contestant.to_changeset(selected_contestant))
     end
 
     {:ok, socket}

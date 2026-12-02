@@ -1,14 +1,17 @@
 defmodule AwardsVoter.Web.EditShowDetails do
+  @moduledoc false
   use Phoenix.LiveComponent
 
   alias AwardsVoter.Context.Models.Show
 
   def render(assigns) do
-    AwardsVoter.Web.AdminView.render_edit_page("edit_show_details.html", assigns)
+    ~H"""
+    <div>{AwardsVoter.Web.AdminView.render_edit_page("edit_show_details.html", assigns)}</div>
+    """
   end
 
   def update(%{show: show}, socket) do
-    socket = assign_new(socket, :show_changeset, fn -> Show.to_changeset(show) end)
+    socket = assign(socket, :show_changeset, Show.to_changeset(show))
     {:ok, socket}
   end
 end

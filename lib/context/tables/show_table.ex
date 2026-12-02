@@ -21,7 +21,7 @@ defmodule AwardsVoter.Context.Tables.ShowTable do
     if Keyword.get(args, :download_backups) do
       ensure_table_is_available("#{show_table_name}.dets")
     end
-    {:ok, _} = :dets.open_file(show_table_name, file: './#{show_table_name}.dets')
+    {:ok, _} = :dets.open_file(show_table_name, file: ~c"./#{show_table_name}.dets")
 
     Logger.info("ShowTable starting #{show_table_name}")
     {:ok, [table_name: show_table_name]}

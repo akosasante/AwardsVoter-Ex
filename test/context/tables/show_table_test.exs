@@ -6,7 +6,7 @@ defmodule AwardsVoter.Context.Tables.ShowTableTest do
   setup do
     show_table_name = Application.get_env(:awards_voter, :show_table_name)
 #    IO.puts("Opening DETS")
-    {:ok, _} = :dets.open_file(show_table_name, file: './#{show_table_name}.dets')
+    {:ok, _} = :dets.open_file(show_table_name, file: ~c"./#{show_table_name}.dets")
 #    IO.puts("Deleting all objects")
     :ok = :dets.delete_all_objects(show_table_name)
 #    IO.inspect(:dets.match(show_table_name, {:_, :"$1"}), label: :checking_all)

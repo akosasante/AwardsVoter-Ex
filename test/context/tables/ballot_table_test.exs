@@ -5,7 +5,7 @@ defmodule AwardsVoter.Context.Tables.BallotTableTest do
 
   setup do
     ballot_table_name = Application.get_env(:awards_voter, :ballot_table_name)
-    {:ok, _} = :dets.open_file(ballot_table_name, file: './#{ballot_table_name}.dets')
+    {:ok, _} = :dets.open_file(ballot_table_name, file: ~c"./#{ballot_table_name}.dets")
     :ok = :dets.delete_all_objects(ballot_table_name)
 
     {:ok, _} =

@@ -23,7 +23,7 @@ defmodule AwardsVoter.Context.Tables.BallotTable do
     if Keyword.get(args, :download_backups) do
       ensure_table_is_available("#{ballot_table_name}.dets")
     end
-    {:ok, _} = :dets.open_file(ballot_table_name, file: './#{ballot_table_name}.dets')
+    {:ok, _} = :dets.open_file(ballot_table_name, file: ~c"./#{ballot_table_name}.dets")
 
     Logger.info("BallotTable starting #{ballot_table_name}")
     {:ok, [table_name: ballot_table_name]}

@@ -6,7 +6,7 @@ defmodule AwardsVoter.Web.BallotView do
 
   @buffer_airdate_duration 60 * 10 # users can still enter their votes up to 10 minutes after the starting time of the show
 
-  def is_matching_contestant(vote_map, category, contestant) do
+  def matching_contestant?(vote_map, category, contestant) do
     Map.get(vote_map, category.name) == contestant.name
   end
 
@@ -70,14 +70,14 @@ defmodule AwardsVoter.Web.BallotView do
     voted_for = get_voted_for_contestant(ballot, category)
 
     cond do
-      is_nil(category.winner) and !is_nil(Map.get(voted_for, :name)) and is_unique_vote?(category, ballot, other_ballot) -> "bg-yellow-200"
+      is_nil(category.winner) and !is_nil(Map.get(voted_for, :name)) and unique_vote?(category, ballot, other_ballot) -> "bg-yellow-200"
       is_nil(category.winner) -> "bg-white"
       Map.get(voted_for, :name) == category.winner.name -> "bg-green-300"
       true -> "bg-red-300"
     end
   end
 
-  defp is_unique_vote?(category, ballot, other_ballot) do
+  defp unique_vote?(category, ballot, other_ballot) do
     ballot_1_voted_for = get_voted_for_contestant(ballot, category)
     ballot_2_voted_for = get_voted_for_contestant(other_ballot, category)
 

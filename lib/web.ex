@@ -19,7 +19,9 @@ defmodule AwardsVoter.Web do
 
   def controller do
     quote do
-      use Phoenix.Controller, namespace: AwardsVoter.Web
+      use Phoenix.Controller, formats: [html: "View"]
+
+      plug :put_layout, html: {AwardsVoter.Web.LayoutView, :app}
 
       import Plug.Conn
       #      import AwardsVoter.Web.Gettext
@@ -61,7 +63,7 @@ defmodule AwardsVoter.Web do
   def live_view do
     quote do
       use Phoenix.LiveView,
-        layout: {AwardsVoter.Web.LayoutView, "live.html"}
+        layout: {AwardsVoter.Web.LayoutView, :live}
 
       unquote(view_helpers())
     end
@@ -95,7 +97,9 @@ defmodule AwardsVoter.Web do
   defp view_helpers do
     quote do
       # Use all HTML functionality (forms, tags, etc)
-      use Phoenix.HTML
+      import Phoenix.HTML
+      import Phoenix.HTML.Form
+      use PhoenixHTMLHelpers
 
       # Import LiveView helpers (live_render, live_component, live_patch, etc)
       import Phoenix.LiveView.Helpers

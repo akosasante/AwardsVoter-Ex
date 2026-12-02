@@ -2,7 +2,6 @@ defmodule AwardsVoter.Web.BallotController do
   use AwardsVoter.Web, :controller
 
   alias AwardsVoter.Context.Ballots
-  #    TODO: At some point we may need to replace this with a call that only gets active shows. What context would that live in?
   alias AwardsVoter.Context.Admin
   alias AwardsVoter.Context.Models.Show
 

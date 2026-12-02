@@ -4,7 +4,7 @@
 <section class="p-0 md:p-10">
     <div class="bg-white p-0 pt-4 md:p-4 overflow-x-auto">
         <div class="flex flex-col md:flex-row justify-between">
-            <%= live_redirect "See ballot summary for this show", to: Routes.live_path(@socket,  AwardsVoter.Web.BallotsSummary, @show.id, current_ballot: @current_ballot_id), class: "font-bold text-yellow-400 hover:text-yellow-600" %>
+            <a href="<%= Routes.live_path(@socket, AwardsVoter.Web.BallotsSummary, @show.id, current_ballot: @current_ballot_id) %>" data-phx-link="redirect" data-phx-link-state="push" class="font-bold text-yellow-400 hover:text-yellow-600">See ballot summary for this show</a>
             <p><strong><%= num_winners(@show) %> / <%= num_categories(@show) %></strong> categories have been updated with winners</p>
         </div>
 

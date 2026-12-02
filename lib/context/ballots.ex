@@ -49,6 +49,6 @@ defmodule AwardsVoter.Context.Ballots do
   end
 
   def count_correct_votes(%Ballot{votes: votes}) do
-    Enum.count(votes, fn %Vote{} = vote -> Vote.is_winning_vote?(vote) end)
+    Enum.count(votes, fn %Vote{} = vote -> Vote.winning_vote?(vote) end)
   end
 end

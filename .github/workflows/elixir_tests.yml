@@ -7,17 +7,31 @@ jobs:
 
     runs-on: ubuntu-latest
 
-    container:
-      image: elixir:1.9.1-slim
-
     steps:
-    - uses: actions/checkout@v1
+    - uses: actions/checkout@v4
+    - uses: erlef/setup-beam@v1
+      with:
+        version-file: .tool-versions
+        version-type: strict
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '26.13.1'
     - name: Install Dependencies
       run: |
         mix local.rebar --force
         mix local.hex --force
         mix deps.get
-      working-directory: ./
+    - name: Build assets
+      run: |
+        npm ci --prefix assets
+        npm run deploy --prefix assets
+    - name: Compile
+      run: mix compile --warnings-as-errors
+    - name: Compile production
+      run: MIX_ENV=prod mix compile --warnings-as-errors
+    - name: Credo
+      run: mix credo
+    - name: Dialyzer
+      run: mix dialyzer
     - name: Run Tests
       run: mix test
-      working-directory: ./

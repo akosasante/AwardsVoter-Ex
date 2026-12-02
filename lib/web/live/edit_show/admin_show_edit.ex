@@ -54,7 +54,7 @@ defmodule AwardsVoter.Web.AdminShowEdit do
   def handle_event(
         "save_category_details",
         %{"new_category" => new_category_map},
-        %{assigns: %{selected_category_name: selected_category_name, updated_show: updated_show}} =
+        %{assigns: %{updated_show: updated_show}} =
           socket
       ) do
     new_show = Admin.add_show_category(updated_show, new_category_map)
@@ -180,7 +180,7 @@ defmodule AwardsVoter.Web.AdminShowEdit do
 
   def handle_event("submit_save", _params, %{assigns: %{updated_show: show}} = socket) do
     :ok = Admin.save_show(show)
-    {:noreply, push_redirect(socket, to: Routes.admin_path(socket, :get_show, show))}
+    {:noreply, redirect(socket, to: Routes.admin_path(socket, :get_show, show))}
   end
 
   def handle_event("show_add_category", _params, socket) do

@@ -20,7 +20,7 @@ defmodule AwardsVoter.Web.BallotEdit do
 
     socket = assign_new(socket, :show_modal, fn -> false end)
 
-    {:ok,socket}
+    {:ok, socket}
   end
 
   def handle_params(%{"current_category" => current_category_name}, _uri, %{assigns: %{show: show}} = socket) do
@@ -76,7 +76,7 @@ defmodule AwardsVoter.Web.BallotEdit do
 
       AwardsVoter.Web.Endpoint.broadcast_from!(self(), "show:#{show.id}", "ballot_updated", %{ballot: updated_ballot})
 
-      {:noreply, push_redirect(socket, to: Routes.ballot_path(socket, :get_ballot, original_ballot.id))}
+      {:noreply, redirect(socket, to: Routes.ballot_path(socket, :get_ballot, original_ballot.id))}
     else
       socket = put_flash(socket, :error, "The show has already started, no new votes allowed.")
       {:noreply, redirect(socket, to: Routes.ballot_path(socket, :get_ballot, original_ballot.id))}

@@ -64,14 +64,16 @@ defmodule AwardsVoter.Web.SummariesView do
   end
 
   def most_common_vote(%Category{name: category_name}, ballots) do
-    Enum.frequencies_by(ballots, fn %Ballot{votes: votes} ->
-      case Enum.find(votes, fn vote -> vote.category.name == category_name end) do
-        %Vote{contestant: contestant} -> contestant.name
-        _ -> :not_vote
-      end
-    end)
+    Enum.frequencies_by(ballots, &vote_for_category(&1, category_name))
     |> Map.drop([:not_vote])
     |> Enum.max_by(fn {_, num_votes} -> num_votes end, &>=/2, fn -> {nil, nil} end)
+  end
+
+  defp vote_for_category(%Ballot{votes: votes}, category_name) do
+    case Enum.find(votes, fn vote -> vote.category.name == category_name end) do
+      %Vote{contestant: contestant} -> contestant.name
+      _ -> :not_vote
+    end
   end
 
   def num_correct(ballot, %Show{categories: categories}) do
