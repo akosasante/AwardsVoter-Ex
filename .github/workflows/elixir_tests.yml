@@ -31,6 +31,8 @@ jobs:
       run: MIX_ENV=prod mix compile --warnings-as-errors
     - name: Credo
       run: mix credo
+    - name: Sobelow
+      run: mix sobelow --router lib/web/router.ex --private --skip --exit high
     - name: Dialyzer
       run: mix dialyzer
     - name: Run Tests

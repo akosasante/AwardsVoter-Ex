@@ -15,7 +15,9 @@ The existing development endpoint uses HTTPS on port 4001. Visit
 [`localhost:4001`](https://localhost:4001) from your browser.
 
 Run `mix hex.audit`, `mix compile --warnings-as-errors`, `mix credo`,
-`mix dialyzer`, and `mix test` to check the project.
+`mix sobelow --router lib/web/router.ex --private --skip --exit high`,
+`mix dialyzer`, and `mix test` to check the project. Sobelow findings are
+reported in the CI logs; high-confidence findings fail the check.
 
 Ready to run in production? Please [check our deployment guides](https://hexdocs.pm/phoenix/deployment.html).
 

@@ -2,6 +2,8 @@ defmodule AwardsVoter.Web.Router do
   use Phoenix.Router
   import Phoenix.LiveView.Router
 
+  # Security debt: enforce a tested CSP and remove this suppression (issue #36).
+  # sobelow_skip ["Config.CSP"]
   pipeline :browser do
     plug :accepts, ["html"]
     plug :fetch_session

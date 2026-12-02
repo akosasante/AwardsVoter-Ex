@@ -45,21 +45,22 @@ defmodule AwardsVoter.Web.AdminController do
     end
   end
 
-  def upload_show_json(conn, %{"show_json" => %Plug.Upload{filename: _filename, path: path}}) do
-    try do
-      parsed_show =
-        File.read!(path)
-        |> Jason.decode!(keys: :atoms)
-
-      show = Admin.create_show(parsed_show)
-
+  # Plug's multipart parser creates the upload path; the client filename is not used.
+  # sobelow_skip ["Traversal.FileModule"]
+  def upload_show_json(conn, %{"show_json" => %Plug.Upload{path: path}}) do
+    with {:ok, json} <- File.read(path),
+         {:ok, %{} = parsed_show} <- Jason.decode(json),
+         %Show{} = show <- Admin.create_show(parsed_show) do
       conn
       |> put_flash(:info, "Show created successfully.")
       |> redirect(to: Routes.admin_path(conn, :get_show, show.id))
-    rescue
-      e ->
-        Logger.error("Error uploading show: #{inspect e}")
-        redirect(conn, to: Routes.admin_path(conn, :list_shows))
+    else
+      error ->
+        Logger.error("Error uploading show: #{inspect(error)}")
+
+        conn
+        |> put_flash(:error, "Couldn't create show from uploaded JSON")
+        |> redirect(to: Routes.admin_path(conn, :list_shows))
     end
   end
 
