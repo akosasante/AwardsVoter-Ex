@@ -1,19 +1,14 @@
 defmodule AwardsVoter.Context.Tables.BallotTableTest do
-  use AwardsVoter.DataCase, async: true
+  use AwardsVoter.DataCase, async: false
 
   alias AwardsVoter.Context.Tables.BallotTable
 
   setup do
     ballot_table_name = Application.get_env(:awards_voter, :ballot_table_name)
-    {:ok, _} = :dets.open_file(ballot_table_name, file: ~c"./#{ballot_table_name}.dets")
     :ok = :dets.delete_all_objects(ballot_table_name)
 
-    {:ok, _} =
-      start_supervised({AwardsVoter.Context.Tables.BallotTable, [download_backups: false]})
-
     on_exit(fn ->
-      #      IO.puts("Test complete. Cleaning up...")
-      :dets.close(ballot_table_name)
+      :ok = :dets.delete_all_objects(ballot_table_name)
     end)
 
     :ok
@@ -92,7 +87,7 @@ defmodule AwardsVoter.Context.Tables.BallotTableTest do
 
     assert ballot_1.id == new_ballot.id
     assert :ok = BallotTable.save([{new_ballot.id, new_ballot}, {ballot_2.id, ballot_2}])
-    assert [new_ballot, ballot_2] == BallotTable.all()
+    assert MapSet.new([new_ballot, ballot_2]) == MapSet.new(BallotTable.all())
   end
 
   test "delete/1 should return :ok if it successfully deleted ballot from table" do

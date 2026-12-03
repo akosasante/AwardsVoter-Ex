@@ -8,7 +8,6 @@ defmodule AwardsVoter.Web.LiveUpgradeTest do
   alias AwardsVoter.Context.Tables.BallotTable
 
   setup do
-    {:ok, _} = Application.ensure_all_started(:awards_voter)
     show = build(:show, air_datetime: nil)
     :ok = ShowTable.save([{show.id, show}])
 
