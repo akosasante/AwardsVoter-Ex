@@ -1,22 +1,14 @@
 defmodule AwardsVoter.Context.Tables.ShowTableTest do
-  use AwardsVoter.DataCase, async: true
+  use AwardsVoter.DataCase, async: false
 
   alias AwardsVoter.Context.Tables.ShowTable
 
   setup do
     show_table_name = Application.get_env(:awards_voter, :show_table_name)
-#    IO.puts("Opening DETS")
-    {:ok, _} = :dets.open_file(show_table_name, file: ~c"./#{show_table_name}.dets")
-#    IO.puts("Deleting all objects")
     :ok = :dets.delete_all_objects(show_table_name)
-#    IO.inspect(:dets.match(show_table_name, {:_, :"$1"}), label: :checking_all)
-
-    {:ok, _} =
-      start_supervised({AwardsVoter.Context.Tables.ShowTable, [download_backups: false]})
 
     on_exit(fn ->
-#      IO.puts("Test complete. Cleaning up...")
-      :dets.close(show_table_name)
+      :ok = :dets.delete_all_objects(show_table_name)
     end)
 
     :ok
@@ -57,7 +49,7 @@ defmodule AwardsVoter.Context.Tables.ShowTableTest do
 
     assert show_1.id == new_show.id
     assert :ok = ShowTable.save([{new_show.id, new_show}, {show_2.id, show_2}])
-    assert [new_show, show_2] == ShowTable.all()
+    assert MapSet.new([new_show, show_2]) == MapSet.new(ShowTable.all())
   end
 
   test "delete/1 should return :ok if it successfully deleted show from table" do

@@ -67,8 +67,7 @@ defmodule AwardsVoter.MixProject do
   # See the documentation for `Mix` for more info on aliases.
   defp aliases do
     [
-      setup: ["deps.get", "cmd npm install --prefix assets"],
-      test: ["test --no-start"]
+      setup: ["deps.get", "cmd npm install --prefix assets"]
     ]
   end
 end
