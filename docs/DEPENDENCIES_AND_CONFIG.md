@@ -161,7 +161,8 @@ credentials.
 Production runtime config reads `PORT` (default 4000), `PHX_HOST` (default
 `awards.akosua.xyz`), and the required `SECRET_KEY_BASE`. It enables SSL
 redirection/HSTS using `x-forwarded-proto`; the HTTP listener is intended to
-work behind appropriate TLS termination.
+work behind appropriate TLS termination. WebSockets accept the HTTPS origin
+for `PHX_HOST` and, when set, `PHX_ADDITIONAL_ORIGIN`.
 
 Production expects a static asset manifest at `priv/static/cache_manifest.json`.
 The existing CI builds assets with:

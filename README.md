@@ -23,8 +23,10 @@ reported in the CI logs; high-confidence findings fail the check.
 
 The configured Gigalixir buildpacks build the assets and an Elixir release.
 Link an existing app with `gigalixir git:remote APP_NAME`, set `PHX_HOST` to
-its public hostname with `gigalixir config:set PHX_HOST=HOST`, and deploy a
-committed branch with `git push gigalixir main`. Gigalixir supplies
+its primary public hostname with `gigalixir config:set PHX_HOST=HOST`. To
+allow WebSockets on the default Gigalixir hostname too, set
+`PHX_ADDITIONAL_ORIGIN=https://APP_NAME.gigalixirapp.com`. Deploy a committed
+branch with `git push gigalixir main`. Gigalixir supplies
 `SECRET_KEY_BASE` and `PORT`; no database is required. Check `gigalixir ps`,
 `gigalixir logs`, and the HTTPS endpoint after deployment.
 
