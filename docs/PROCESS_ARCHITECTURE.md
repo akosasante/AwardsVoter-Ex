@@ -176,7 +176,7 @@ The server handles timer messages with `handle_info/2`. Startup and the
 immediate upload each schedule a timer, creating two recurring chains. It
 does not spawn a separate supervised worker per upload.
 
-Backups are disabled in development and test by environment configuration.
+Backups and S3 recovery are disabled by default in all environments.
 
 ## Telemetry Process
 

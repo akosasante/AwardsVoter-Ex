@@ -19,7 +19,19 @@ Run `mix hex.audit`, `mix compile --warnings-as-errors`, `mix credo`,
 `mix dialyzer`, and `mix test` to check the project. Sobelow findings are
 reported in the CI logs; high-confidence findings fail the check.
 
-Ready to run in production? Please [check our deployment guides](https://hexdocs.pm/phoenix/deployment.html).
+## Gigalixir deployment
+
+The configured Gigalixir buildpacks build the assets and an Elixir release.
+Link an existing app with `gigalixir git:remote APP_NAME`, set `PHX_HOST` to
+its public hostname with `gigalixir config:set PHX_HOST=HOST`, and deploy a
+committed branch with `git push gigalixir main`. Gigalixir supplies
+`SECRET_KEY_BASE` and `PORT`; no database is required. Check `gigalixir ps`,
+`gigalixir logs`, and the HTTPS endpoint after deployment.
+
+S3 backup **and recovery** are disabled. DETS files are local to the container
+and can be lost on redeploy or restart; do not rely on this deployment to retain
+data. Disabling uploads does not delete existing S3 objects or eliminate their
+storage charges. Preserve any needed data separately before deploying.
 
 ## Learn more
 

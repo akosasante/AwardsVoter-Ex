@@ -58,11 +58,9 @@ Potential incremental improvements:
   the build. Firebase remains an npm dependency, so plan how it and the
   Phoenix JS packages are installed and bundled; this is not automatically a
   no-Node migration.
-- Move deployment-specific configuration and secrets to `config/runtime.exs`.
-  The current production `PORT` is read in `prod.exs`, and the shared config
-  contains a static endpoint secret. Use a securely supplied production
-  secret, rotate any exposed key as appropriate, and validate proxy/TLS and
-  LiveView origin configuration.
+- Validate production proxy/TLS and LiveView origin configuration, and rotate
+  any previously exposed endpoint secret as appropriate. Production reads its
+  host, port, and endpoint secret from `config/runtime.exs`.
 - Keep contexts: `Admin` and `Ballots` are useful business boundaries.
   Centralize duplicated voting-deadline rules there or in a focused domain
   module, and enforce them server-side. Contexts are an organizational tool,

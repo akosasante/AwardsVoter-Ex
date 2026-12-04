@@ -10,7 +10,7 @@ import Config
 config :awards_voter,
   show_table_name: :dev_show,
   ballot_table_name: :dev_ballot,
-  run_backups: true
+  run_backups: false
 
 # Configures the endpoint
 config :awards_voter, AwardsVoter.Web.Endpoint,

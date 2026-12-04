@@ -10,8 +10,7 @@ import Config
 # which you should run after static files are built and
 # before starting your production server.
 config :awards_voter, AwardsVoter.Web.Endpoint,
-  http: [port: System.get_env("PORT", "4000") |> String.to_integer()],
-  url: [host: "awards.akosua.xyz", port: 443],
+  url: [host: "awards.akosua.xyz", scheme: "https", port: 443],
   cache_static_manifest: "priv/static/cache_manifest.json",
   transport_options: [socket_opts: [:inet6]],
   force_ssl: [hsts: true, rewrite_on: [:x_forwarded_proto]],

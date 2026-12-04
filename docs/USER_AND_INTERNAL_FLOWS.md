@@ -155,10 +155,9 @@ each schedule a timer, creating two recurring timer chains. Download and
 upload results are logged; the flow is an attempted backup, not a guarantee
 of successful recovery.
 
-Backups are disabled in development and test configuration. The shared
-configuration enables them by default, including in production unless
-overridden. The service uses environment-specific S3 prefixes and the local
-show and ballot DETS files.
+Backups and S3 recovery are disabled by default in every environment. The
+service uses environment-specific S3 prefixes and the local show and ballot
+DETS files when explicitly enabled.
 
 Sources: [Application](../lib/context/application.ex),
 [BackupServer](../lib/context/tables/backup_server.ex), and

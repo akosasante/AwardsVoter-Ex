@@ -101,7 +101,7 @@ shared values.
 | --- | --- | --- | --- |
 | `show_table_name` | `:dev_show` | `:test_show_table` | `:show` |
 | `ballot_table_name` | `:dev_ballot` | `:test_ballot_table` | `:ballot` |
-| `run_backups` | `false` | `false` | `true` from shared config unless overridden |
+| `run_backups` | `false` | `false` | `false` |
 | `environment` | `:dev` | `:test` | `:prod` |
 | Endpoint | HTTPS on port 4001 | HTTP port 4002 configured; server disabled | HTTP port from `PORT`, default 4000; server enabled |
 
@@ -119,13 +119,8 @@ and key. It enables code reloading and a webpack watcher, and sets
 unchanged into production.
 
 The endpoint also uses a `secret_key_base`, LiveView signing salt, and a
-signed-cookie session. The current shared configuration contains static
-values. For an independent production deployment, configure appropriately
-generated secrets through a secure mechanism rather than relying on shared
-checked-in values. The current configuration does **not** read a
-`SECRET_KEY_BASE` environment variable; adding runtime secret configuration
-would require an application configuration change. Do not commit credentials
-or private keys.
+signed-cookie session. Production requires `SECRET_KEY_BASE` at runtime;
+Gigalixir supplies one automatically. Do not commit credentials or private keys.
 
 ### Firebase
 
@@ -156,19 +151,17 @@ application configuration values. The object prefix is `prod/` when
 S3 access requires valid AWS credentials and appropriate bucket permissions.
 Development configuration reads `AWS_ACCESS_KEY_ID` and
 `AWS_SECRET_ACCESS_KEY`, defaulting to test placeholders; backups are
-disabled there unless configuration is changed. Production relies on ExAws
-credential configuration/provider behavior rather than an explicit
-production credential assignment in this repository. Do not commit credentials.
+disabled in all environments unless configuration is changed. Production
+relies on ExAws credential configuration/provider behavior rather than an
+explicit production credential assignment in this repository. Do not commit
+credentials.
 
 ### Production Endpoint and Assets
 
-Production config reads the `PORT` environment variable, defaulting to 4000,
-sets a configured public host and HTTPS URL, and enables SSL redirection/HSTS
-using `x-forwarded-proto`. The HTTP listener is intended to work behind
-appropriate TLS termination; configure the host and proxy for the deployment.
-`PORT` is read in `prod.exs`, not a `runtime.exs`, so its value is evaluated
-when that configuration is loaded. A release or deployment that needs
-runtime-only changes must account for this.
+Production runtime config reads `PORT` (default 4000), `PHX_HOST` (default
+`awards.akosua.xyz`), and the required `SECRET_KEY_BASE`. It enables SSL
+redirection/HSTS using `x-forwarded-proto`; the HTTP listener is intended to
+work behind appropriate TLS termination.
 
 Production expects a static asset manifest at `priv/static/cache_manifest.json`.
 The existing CI builds assets with:

@@ -288,7 +288,7 @@ model but would require an index or database migration for large-scale use.
 | --- | --- | --- | --- |
 | `dev` | `:dev_show` / `dev_show.dets` | `:dev_ballot` / `dev_ballot.dets` | Disabled in `config/dev.exs` |
 | `test` | `:test_show_table` / `test_show_table.dets` | `:test_ballot_table` / `test_ballot_table.dets` | Disabled in `config/test.exs` |
-| `prod` | `:show` / `show.dets` | `:ballot` / `ballot.dets` | Enabled when configured |
+| `prod` | `:show` / `show.dets` | `:ballot` / `ballot.dets` | Disabled by default |
 
 Optional `BackupServer` uploads these files to the `awards-voter-backups` S3
 bucket under `dev/` or `prod/` prefixes. Its one-hour scheduling currently

@@ -154,9 +154,8 @@ When `run_backups` is enabled, `BackupServer`:
 - downloads a table from S3 when a local table is missing or too small;
 - separates backup objects by `dev/` or `prod/` prefix.
 
-S3 configuration is provided through `ExAws` and AWS credentials. Development
-backups are disabled by `config/dev.exs`, and test backups are disabled by
-`config/test.exs`.
+S3 configuration is provided through `ExAws` and AWS credentials. Backups and
+S3 recovery are disabled by default in all environments.
 
 ## Routing
 
