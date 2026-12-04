@@ -11,11 +11,6 @@ defmodule AwardsVoter.Web.LiveUpgradeTest do
     show = build(:show, air_datetime: nil)
     :ok = ShowTable.save([{show.id, show}])
 
-    on_exit(fn ->
-      for ballot <- BallotTable.all_ballots_for_show(show.id), do: BallotTable.delete(ballot.id)
-      ShowTable.delete(show.id)
-    end)
-
     %{show: show}
   end
 

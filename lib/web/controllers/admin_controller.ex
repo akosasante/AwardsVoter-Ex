@@ -13,17 +13,7 @@ defmodule AwardsVoter.Web.AdminController do
   end
 
   def list_shows(conn, _params) do
-    case Admin.get_all_shows() do
-      shows when is_list(shows) ->
-        render(conn, :index, shows: shows)
-
-      e ->
-        Logger.error("Error during Admin.get_all_shows: #{inspect e}")
-
-        conn
-        |> put_flash(:error, "Couldn't fetch shows")
-        |> redirect(to: "/")
-    end
+    render(conn, :index, shows: Admin.get_all_shows())
   end
 
   def get_show(conn, %{"id" => show_id}) do
@@ -65,16 +55,10 @@ defmodule AwardsVoter.Web.AdminController do
   end
 
   def delete_show(conn, %{"id" => show_id}) do
-    case Admin.delete_show(show_id) do
-      :ok ->
-        conn
-        |> put_flash(:info, "Show deleted successfully")
-        |> redirect(to: Routes.admin_path(conn, :list_shows))
+    :ok = Admin.delete_show(show_id)
 
-      {:error, error} ->
-        conn
-        |> put_flash(:error, "Failed to delete show due to: #{inspect error}")
-        |> redirect(to: Routes.admin_path(conn, :get_show, show_id))
-    end
+    conn
+    |> put_flash(:info, "Show deleted successfully")
+    |> redirect(to: Routes.admin_path(conn, :list_shows))
   end
 end

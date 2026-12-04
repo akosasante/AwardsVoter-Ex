@@ -5,37 +5,26 @@ defmodule AwardsVoter.Context.Application do
 
   use Application
 
-  require Logger
-
   def start(_type, _args) do
     web_children = [
-      # Start the Ecto repository
-      #      AwardsVoter.Repo,
       # Start the Telemetry supervisor
       AwardsVoter.Web.Telemetry,
       # Start the PubSub system
       {Phoenix.PubSub, name: AwardsVoter.PubSub},
       # Start the Endpoint (http/https)
-      AwardsVoter.Web.Endpoint,
+      AwardsVoter.Web.Endpoint
       # Start a worker by calling: AwardsVoter.Worker.start_link(arg)
       # {AwardsVoter.Worker, arg}
     ]
 
-    run_backups = Application.get_env(:awards_voter, :run_backups)
+    migrator =
+      if Application.get_env(:awards_voter, :start_migrator, false) do
+        [{Ecto.Migrator, repos: [AwardsVoter.Repo]}]
+      else
+        []
+      end
 
-    dets_children = [
-      {AwardsVoter.Context.Tables.ShowTable, [download_backups: run_backups]},
-      {AwardsVoter.Context.Tables.BallotTable, [download_backups: run_backups]}
-    ]
-
-    dets_children = if run_backups do
-      dets_children ++ [{AwardsVoter.Context.Tables.BackupServer, [tables: [AwardsVoter.Context.Tables.ShowTable, AwardsVoter.Context.Tables.BallotTable]]}]
-    else
-      Logger.info("Will not backup DETS tables to S3")
-      dets_children
-    end
-
-    children = dets_children ++ web_children
+    children = [AwardsVoter.Repo] ++ migrator ++ web_children
 
     # See https://hexdocs.pm/elixir/Supervisor.html
     # for other strategies and supported options

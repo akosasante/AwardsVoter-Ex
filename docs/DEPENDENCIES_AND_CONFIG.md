@@ -31,9 +31,12 @@ in [mix.lock](../mix.lock) and [assets/package-lock.json](../assets/package-lock
    Alternatively, `mix setup` runs `mix deps.get` and `npm install --prefix
    assets` after Hex and Rebar are available.
 
-3. Generate the local HTTPS certificate, then start the server:
+3. Start PostgreSQL, create and migrate the development database, generate the
+   local HTTPS certificate, then start the server:
 
    ```sh
+   mix ecto.create
+   mix ecto.migrate
    mix phx.gen.cert
    mix phx.server
    ```
@@ -46,13 +49,13 @@ in [mix.lock](../mix.lock) and [assets/package-lock.json](../assets/package-lock
    with email/password sign-in and the appropriate authorized browser domain
    is needed. The checked-in frontend currently targets a specific Firebase
    project, not a local emulator; see [Firebase](#firebase). An empty local
-   DETS store also needs a show uploaded through the admin interface before
+   database also needs a show uploaded through the admin interface before
    there is a show to vote on.
 
-No PostgreSQL server, database credentials, migrations, or AWS credentials
-are required for the default development setup. The app needs write access to
-its working directory for its local DETS files. Development backups are
-disabled by default.
+The default PostgreSQL connection uses `localhost:5432`, user/password
+`postgres`, and database `awards_voter_dev`. Use `PGHOST`, `PGPORT`, `PGUSER`,
+`PGPASSWORD`, and `PGDATABASE` to override these settings. No AWS credentials
+are required for the database.
 
 ## Key Elixir Dependencies
 
@@ -62,10 +65,10 @@ disabled by default.
 | `phoenix_live_view` | Server-side interactive views and WebSocket updates |
 | `phoenix_html`, `phoenix_html_helpers`, `phoenix_view` | HTML helpers and the existing view/template rendering |
 | `phoenix_ecto` | Phoenix integration with Ecto changesets; models use embedded Ecto schemas for validation |
-| `postgrex` | PostgreSQL driver declared in the manifest, although this app currently has no active Ecto repository or PostgreSQL storage |
+| `ecto_sql`, `postgrex` | PostgreSQL repository, migrations, and driver |
 | `jason` | JSON parsing and encoding, including show uploads |
-| `ex2ms` | Match specifications used for DETS ballot queries |
-| `ex_aws`, `ex_aws_s3`, `hackney`, `sweet_xml` | AWS S3 backup integration and its HTTP/XML support |
+| `ex2ms` | Legacy DETS match specification dependency |
+| `ex_aws`, `ex_aws_s3`, `hackney`, `sweet_xml` | Legacy S3 backup integration and its HTTP/XML support; not started |
 | `tz` | Time-zone handling for show air times |
 | `phoenix_live_dashboard`, `telemetry_metrics`, `telemetry_poller` | Metrics and the development/test LiveDashboard |
 | `phoenix_live_reload` | Development browser reload support |
@@ -99,16 +102,13 @@ shared values.
 
 | Setting | Development | Test | Production |
 | --- | --- | --- | --- |
-| `show_table_name` | `:dev_show` | `:test_show_table` | `:show` |
-| `ballot_table_name` | `:dev_ballot` | `:test_ballot_table` | `:ballot` |
-| `run_backups` | `false` | `false` | `false` |
-| `environment` | `:dev` | `:test` | `:prod` |
+| PostgreSQL | `awards_voter_dev` | `awards_voter_test` | `DATABASE_URL`, SSL enabled |
+| Pool | 5 | 10, SQL sandbox | `POOL_SIZE`, defaults to 2 |
 | Endpoint | HTTPS on port 4001 | HTTP port 4002 configured; server disabled | HTTP port from `PORT`, default 4000; server enabled |
 
-The table names select `<name>.dets` files in the application's current
-working directory. `environment` also determines the S3 backup prefix.
 Configuration is in [dev.exs](../config/dev.exs),
-[test.exs](../config/test.exs), and [prod.exs](../config/prod.exs).
+[test.exs](../config/test.exs), and [runtime.exs](../config/runtime.exs).
+Production migrations run before the endpoint starts.
 
 ### Development Endpoint
 
@@ -139,27 +139,17 @@ sign-in does not protect the admin routes. See
 [FRONTEND_ARCHITECTURE.md](FRONTEND_ARCHITECTURE.md#authentication-and-sessions)
 for the boundary.
 
-### S3 Backups
+### Backups
 
-When `run_backups` is enabled, table startup attempts recovery from S3 for
-missing or sufficiently small local files, and `BackupServer` attempts
-periodic uploads. The bucket name and AWS region are currently specified in
-[backup_server.ex](../lib/context/tables/backup_server.ex), rather than being
-application configuration values. The object prefix is `prod/` when
-`environment` is `:prod`, otherwise `dev/`.
-
-S3 access requires valid AWS credentials and appropriate bucket permissions.
-Development configuration reads `AWS_ACCESS_KEY_ID` and
-`AWS_SECRET_ACCESS_KEY`, defaulting to test placeholders; backups are
-disabled in all environments unless configuration is changed. Production
-relies on ExAws credential configuration/provider behavior rather than an
-explicit production credential assignment in this repository. Do not commit
-credentials.
+The legacy DETS S3 backup code is not started and does not back up PostgreSQL.
+Existing S3 objects are not deleted. Gigalixir's free PostgreSQL tier has no
+automatic backups and may destroy databases after extended inactivity.
 
 ### Production Endpoint and Assets
 
 Production runtime config reads `PORT` (default 4000), `PHX_HOST` (default
-`awards.akosua.xyz`), and the required `SECRET_KEY_BASE`. It enables SSL
+`awards.akosua.xyz`), the required `SECRET_KEY_BASE` and `DATABASE_URL`, and
+`POOL_SIZE` (default 2). It enables SSL
 redirection/HSTS using `x-forwarded-proto`; the HTTP listener is intended to
 work behind appropriate TLS termination. WebSockets accept the HTTPS origin
 for `PHX_HOST` and, when set, `PHX_ADDITIONAL_ORIGIN`.
@@ -179,5 +169,6 @@ environment; the local development commands alone are not a production setup.
 
 The focused test command is `mix test`. The repository's
 [CI workflow](../.github/workflows/elixir_tests.yml) also builds assets and runs
-compilation, Credo, Sobelow, and Dialyzer. Test configuration uses separate
-DETS table names and disables backups.
+compilation, Credo, Sobelow, and Dialyzer. Tests use a separate PostgreSQL
+database and SQL sandbox; run `MIX_ENV=test mix ecto.create` and
+`MIX_ENV=test mix ecto.migrate` before `mix test`.

@@ -1,13 +1,12 @@
 import Config
 
-# Configure your database
-# config :awards_voter, AwardsVoter.Repo,
-#  username: "postgres",
-#  password: "postgres",
-#  database: "awards_voter_dev",
-#  hostname: "localhost",
-#  show_sensitive_data_on_connection_error: true,
-#  pool_size: 10
+config :awards_voter, AwardsVoter.Repo,
+  username: System.get_env("PGUSER", "postgres"),
+  password: System.get_env("PGPASSWORD", "postgres"),
+  database: System.get_env("PGDATABASE", "awards_voter_dev"),
+  hostname: System.get_env("PGHOST", "localhost"),
+  port: String.to_integer(System.get_env("PGPORT", "5432")),
+  pool_size: 5
 
 # For development, we disable any cache and enable
 # debugging and code reloading.
@@ -83,8 +82,5 @@ config :phoenix, :plug_init_mode, :runtime
 config :ex_aws,
   access_key_id: System.get_env("AWS_ACCESS_KEY_ID", "test"),
   secret_access_key: System.get_env("AWS_SECRET_ACCESS_KEY", "test")
-
-config :awards_voter,
-       run_backups: false
 
 config :awards_voter, environment: :dev

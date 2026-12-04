@@ -17,8 +17,8 @@ Browser
   -> Controllers or LiveViews
   -> Context modules
   -> Embedded Ecto models
-  -> DETS-backed GenServer tables
-  -> Optional S3 backup service
+  -> Ecto Repo
+  -> PostgreSQL
 ```
 
 ## OTP Application
@@ -29,16 +29,14 @@ The Mix application entry point is
 
 At startup, the supervisor starts:
 
-1. `AwardsVoter.Context.Tables.ShowTable`
-2. `AwardsVoter.Context.Tables.BallotTable`
-3. `AwardsVoter.Context.Tables.BackupServer`, only when backups are enabled
-4. `AwardsVoter.Web.Telemetry`
-5. `AwardsVoter.PubSub`
-6. `AwardsVoter.Web.Endpoint`
+1. `AwardsVoter.Repo`
+2. `Ecto.Migrator` in production
+3. `AwardsVoter.Web.Telemetry`
+4. `AwardsVoter.PubSub`
+5. `AwardsVoter.Web.Endpoint`
 
-The supervisor uses a `:one_for_one` strategy. The application does not use an
-Ecto repository or PostgreSQL database; embedded Ecto schemas are used for
-changesets and in-memory structure validation, while `:dets` provides storage.
+The supervisor uses a `:one_for_one` strategy. The Ecto repository manages
+PostgreSQL connections; embedded schemas represent the show and ballot data.
 
 ## Main Layers
 
@@ -57,12 +55,11 @@ The context layer owns business operations and persistence boundaries.
   - `Contestant`: nominee information and optional media/statistics links
   - `Ballot`: voter identity, show ID, ballot name, and votes
   - `Vote`: a category/contestant choice
-- `lib/context/tables/` contains the DETS-backed persistence implementation:
-  - `ShowTable`: GenServer and key/value operations for shows
-  - `BallotTable`: GenServer and lookup/select operations for ballots
-  - `BackupServer`: periodic S3 backup and restoration support
+- `lib/context/tables/` contains PostgreSQL persistence modules:
+  - `ShowTable`: show records with embedded show data
+  - `BallotTable`: ballot records with indexed voter and show IDs
 
-Web code calls the context modules rather than accessing DETS tables directly.
+Web code calls the context modules rather than accessing the repository directly.
 
 ### Web layer
 
@@ -121,7 +118,7 @@ Compiled assets are served by the Phoenix endpoint.
 2. It delegates show operations to `AwardsVoter.Context.Admin`.
 3. Show changes are validated using embedded `Show`, `Category`, and `Contestant`
    changesets.
-4. `ShowTable` persists the updated show by UUID key in its DETS file.
+4. `ShowTable` persists the updated show by UUID key in PostgreSQL.
 
 ### Scoring and summaries
 
@@ -132,30 +129,11 @@ build the scoreboard and summary displays.
 
 ## Persistence and Backup
 
-The table names and data files are environment-specific:
-
-| Environment | Show table | Ballot table |
-| --- | --- | --- |
-| Development | `dev_show.dets` | `dev_ballot.dets` |
-| Test | `test_show_table.dets` | `test_ballot_table.dets` |
-| Production | `show.dets` | `ballot.dets` |
-
-`ShowTable` and `BallotTable` are registered OTP GenServers. They serialize DETS
-operations through `GenServer.call/3`, keeping table access behind stable APIs.
-DETS uses keyed records:
-
-- `{show_id, Show}`
-- `{ballot_id, Ballot}`
-
-When `run_backups` is enabled, `BackupServer`:
-
-- schedules uploads at a one-hour interval; currently two timer chains can
-  cause roughly twice as many uploads;
-- downloads a table from S3 when a local table is missing or too small;
-- separates backup objects by `dev/` or `prod/` prefix.
-
-S3 configuration is provided through `ExAws` and AWS credentials. Backups and
-S3 recovery are disabled by default in all environments.
+`ShowTable` and `BallotTable` use the Ecto repository to store one row per
+show or ballot, with nested models stored as JSON data. Production runs
+migrations at startup. The old DETS S3 backup service is not started and
+does not back up PostgreSQL. The free Gigalixir database has no automatic
+backups; existing S3 objects are not changed.
 
 ## Routing
 
@@ -185,9 +163,9 @@ The LiveDashboard is enabled only in development and test environments.
 Environment configuration is under `config/`:
 
 - `config.exs` - shared table names and Phoenix endpoint settings
-- `dev.exs` - HTTPS on port 4001, code reloading, webpack watcher, no backups
-- `test.exs` - test endpoint and test table names
-- `prod.exs` - HTTP port from `PORT`, production table names, HTTPS/HSTS settings
+- `dev.exs` - HTTPS on port 4001, code reloading, webpack watcher, local database
+- `test.exs` - test endpoint and PostgreSQL sandbox
+- `prod.exs` - HTTP port from `PORT`, PostgreSQL migrations, HTTPS/HSTS settings
 
 `elixir_buildpack.config`, `phoenix_static_buildpack.config`, and `rel/`
 contain deployment/runtime support. `scripts/` contains show JSON imports and
@@ -198,8 +176,8 @@ award-show seed data.
 Tests mirror the main source organization under `test/`:
 
 - `test/context/models/` validates embedded models and changesets
-- `test/context/tables/` validates DETS table behavior
+- `test/context/tables/` validates PostgreSQL persistence behavior
 - `test/web/` validates web views and LiveView/controller behavior
 - `test/support/` contains test fixtures and factories
 
-Tests use environment-specific DETS table names and disable S3 backups.
+Tests use a separate PostgreSQL database and the Ecto SQL sandbox.

@@ -34,6 +34,7 @@ defmodule AwardsVoter.MixProject do
     [
       {:phoenix, "~> 1.8"},
       {:phoenix_ecto, "~> 4.1"},
+      {:ecto_sql, "~> 3.13"},
       {:postgrex, ">= 0.0.0"},
       {:phoenix_live_view, "~> 1.2"},
       {:lazy_html, "~> 0.1", only: :test},

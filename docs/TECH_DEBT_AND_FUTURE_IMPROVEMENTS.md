@@ -79,7 +79,7 @@ describes runtime configuration. Defaults are starting points, not mandates.
 | HTTP server | `plug_cowboy` | Phoenix's current generator defaults to Bandit, but Cowboy remains supported. Change only with a reason and deployment tests. |
 | Outbound HTTP | Hackney, used with ExAws | [Req](https://req.hexdocs.pm/) with Finch is a useful option for new importer integrations; don't replace ExAws's existing transport without checking compatibility. |
 | JSON | Jason | A common, working choice; no migration is needed simply to be modern. |
-| Ecto and storage | Embedded schemas plus DETS; Postgrex declared but no Repo | Keep changesets; evaluate `ecto_sqlite3` or PostgreSQL if moving to a Repo. |
+| Ecto and storage | Embedded schemas stored as JSON in PostgreSQL via Ecto | Assess relational constraints and long-term schema evolution. |
 | PubSub | Phoenix.PubSub | Appropriate for current LiveView updates; no separate messaging service is needed for one node. |
 
 Review dependencies for actual use, version compatibility, security updates,
@@ -144,10 +144,10 @@ authorization policy. Admin access needs separate authorization.
 
 ### What the current code tells us
 
-- `ShowTable` and `BallotTable` persist whole Elixir terms to local DETS files;
-  nested categories, contestants, and votes are embedded copies. There is no
-  database migration system or cross-table referential integrity.
-- With backups enabled, [BackupServer](../lib/context/tables/backup_server.ex)
+- `ShowTable` and `BallotTable` persist embedded JSON models to PostgreSQL;
+  nested categories, contestants, and votes remain embedded copies. Ecto
+  migrations are enabled, but there is no cross-table referential integrity.
+- The legacy, inactive [BackupServer](../lib/context/tables/backup_server.ex)
   sends an immediate upload message **and** schedules a timer in `init/1`;
   handling that immediate message schedules another timer. This creates two
   recurring timer chains, so each existing file can be uploaded roughly twice
@@ -175,12 +175,11 @@ before changing backup frequency or disabling it.
 | SQLite + Ecto | Strong candidate for a single-instance app: one database file, migrations, relational queries, and a Phoenix-supported adapter. Useful for archived shows and results. | Migration and export/import work; SQLite has one writer at a time. Use a persistent volume and SQLite-aware backups (especially with WAL); plan recovery from host loss. |
 | PostgreSQL + Ecto | Mature migrations, constraints, concurrent access, backups, and easier multi-instance hosting. | More operational or managed-service cost; potentially unnecessary for this scale. A free database can have expiry, connection, pause, or backup limits. |
 
-**Working direction:** investigate PostgreSQL + Ecto first if Gigalixir's
-free database is suitable and independently backed up, or if the existing
-DigitalOcean PostgreSQL cluster has sufficient capacity. SQLite with
-`ecto_sqlite3` remains an alternative for a single persistent host if it is
-simpler overall. Neither requires replacing DETS until migration and restore
-are ready. A
+**Working direction:** PostgreSQL + Ecto is implemented for a fresh Gigalixir
+database, with backups still to be decided. Evaluate whether the existing
+DigitalOcean PostgreSQL cluster has sufficient capacity for a future move.
+SQLite with `ecto_sqlite3` remains an alternative for a single persistent host.
+A
 historical [unmerged upgrade plan](https://github.com/akosasante/AwardsVoter-Ex/blob/224e938/UPGRADE_PLAN.md)
 also proposed SQLite for similar reasons; treat it as a proposal, not a
 verified migration report. Test importing actual existing DETS data—including

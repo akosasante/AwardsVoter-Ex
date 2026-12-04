@@ -130,35 +130,12 @@ Sources: [Scoreboard](../lib/web/live/summaries/ballots_scoreboard.ex),
 [BallotsSummary](../lib/web/live/summaries/ballots_summary.ex), and
 [SummariesView](../lib/web/views/summaries_view.ex).
 
-## Automated: DETS Recovery and S3 Backup
+## Automated: PostgreSQL Startup
 
-```mermaid
-flowchart TD
-    Start[Application starts] --> Enabled{Backups enabled?}
-    Enabled -->|No| Local[Open local show and ballot DETS files]
-    Enabled -->|Yes| Check[For each table, check local file size]
-    Check -->|Missing or small| Download[Attempt S3 download]
-    Check -->|Present and above threshold| Open[Open local DETS files]
-    Download --> Open
-    Open --> Server[Start backup server]
-    Server -->|Immediate message| Upload[Attempt upload of existing DETS files]
-    Server -->|Schedule at startup| Timer[Timer message after one hour]
-    Upload -->|Schedule after each upload| Timer
-    Timer --> Upload
-```
+The application starts its PostgreSQL repository, then runs migrations in
+production before accepting requests. Show and ballot operations use the
+repository. The legacy DETS/S3 backup service is not started and does not
+protect PostgreSQL; Gigalixir's free database has no automatic backups.
 
-When `run_backups` is enabled, each table checks its local file at startup and
-attempts a download if it is missing or below the configured size threshold.
-The backup server then attempts an initial upload and schedules subsequent
-uploads with a one-hour interval. Currently, startup and the initial upload
-each schedule a timer, creating two recurring timer chains. Download and
-upload results are logged; the flow is an attempted backup, not a guarantee
-of successful recovery.
-
-Backups and S3 recovery are disabled by default in every environment. The
-service uses environment-specific S3 prefixes and the local show and ballot
-DETS files when explicitly enabled.
-
-Sources: [Application](../lib/context/application.ex),
-[BackupServer](../lib/context/tables/backup_server.ex), and
-[configuration](../config/config.exs).
+Sources: [Application](../lib/context/application.ex) and
+[runtime configuration](../config/runtime.exs).

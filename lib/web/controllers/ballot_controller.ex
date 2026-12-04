@@ -5,22 +5,12 @@ defmodule AwardsVoter.Web.BallotController do
   alias AwardsVoter.Context.Admin
   alias AwardsVoter.Context.Models.Show
 
-  require Logger
-
-  @buffer_airdate_duration 60 * 10 # users can still enter their votes up to 10 minutes after the starting time of the show
+  # users can still enter their votes up to 10 minutes after the starting time of the show
+  @buffer_airdate_duration 60 * 10
 
   def home(conn, _params) do
-    case Admin.get_all_shows() do
-      shows when is_list(shows) ->
-        render(conn, :home_page, shows: Enum.reject(shows, fn show -> !show.voting_enabled? end))
-
-      e ->
-        Logger.error("Error during Admin.get_all_shows: #{inspect e}")
-
-        conn
-        |> put_flash(:error, "Couldn't fetch shows")
-        |> redirect(to: "/")
-    end
+    shows = Enum.reject(Admin.get_all_shows(), fn show -> !show.voting_enabled? end)
+    render(conn, :home_page, shows: shows)
   end
 
   def get_ballot(conn, %{"id" => id} = params) do
@@ -28,7 +18,12 @@ defmodule AwardsVoter.Web.BallotController do
     ballot = Ballots.get_ballot(id)
     show = Admin.get_show_by_id(ballot.show_id)
     within_airtime = airtime_is_valid(show)
-    render(conn, :get_ballot, ballot: ballot, show: show, can_vote?: !read_only? and within_airtime)
+
+    render(conn, :get_ballot,
+      ballot: ballot,
+      show: show,
+      can_vote?: !read_only? and within_airtime
+    )
   end
 
   defp airtime_is_valid(%Show{air_datetime: nil}), do: true

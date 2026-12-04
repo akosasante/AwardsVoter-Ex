@@ -5,13 +5,11 @@
 AwardsVoter is a single OTP application built around one top-level supervisor.
 Its processes serve three main roles:
 
-1. manage shared state and DETS persistence;
-2. serve Phoenix HTTP, LiveView, static assets, and PubSub traffic;
-3. perform scheduled S3 backup work.
+1. manage PostgreSQL connections and production migrations;
+2. serve Phoenix HTTP, LiveView, static assets, and PubSub traffic.
 
-The application is process-light because it does not use a database pool,
-supervised task workers, or one process per domain record. Most HTTP and
-LiveView processes read shared state by calling the two table `GenServer`s.
+The application has no process per domain record. HTTP and LiveView
+processes use the Ecto repository's database connection pool.
 
 ## OTP Supervision Tree
 
@@ -21,9 +19,8 @@ flowchart TD
     App[AwardsVoter OTP Application]
     Sup[AwardsVoter.Context.Supervisor<br/>Supervisor :one_for_one]
 
-    ShowTable[AwardsVoter.Context.Tables.ShowTable<br/>named GenServer]
-    BallotTable[AwardsVoter.Context.Tables.BallotTable<br/>named GenServer]
-    Backup[AwardsVoter.Context.Tables.BackupServer<br/>named GenServer]
+    Repo[AwardsVoter.Repo<br/>PostgreSQL connection pool]
+    Migrator[Ecto.Migrator<br/>production only]
     Telemetry[AwardsVoter.Web.Telemetry<br/>Supervisor]
     Poller[:telemetry_poller]
     PubSub[Phoenix.PubSub<br/>AwardsVoter.PubSub]
@@ -31,9 +28,8 @@ flowchart TD
 
     VM --> App
     App --> Sup
-    Sup --> ShowTable
-    Sup --> BallotTable
-    Sup -. when run_backups .-> Backup
+    Sup --> Repo
+    Sup -. production .-> Migrator
     Sup --> Telemetry
     Telemetry --> Poller
     Sup --> PubSub
@@ -42,12 +38,9 @@ flowchart TD
 
 `AwardsVoter.Context.Application.start/2` creates
 `AwardsVoter.Context.Supervisor` with `strategy: :one_for_one`. The supervisor
-starts the show and ballot tables first, then optionally the backup server,
-telemetry, PubSub, and endpoint.
+starts the repository, production migrator, telemetry, PubSub, and endpoint.
 
-An abnormal child failure restarts only that child. Contexts and web processes
-call the child names to find the surviving process, so registered names are
-part of the application architecture.
+An abnormal child failure restarts only that child.
 
 ## Application Entry Process
 
@@ -59,12 +52,10 @@ sequenceDiagram
     participant Children as Supervised Processes
 
     Beam->>App: start(:normal, args)
-    App->>App: Read run_backups
     App->>Sup: Supervisor.start_link(children)
-    Sup->>Children: start ShowTable
-    Sup->>Children: start BallotTable
-    opt run_backups is true
-        Sup->>Children: start BackupServer
+    Sup->>Children: start Repo
+    opt production
+        Sup->>Children: run Ecto migrations
     end
     Sup->>Children: start Telemetry
     Sup->>Children: start Phoenix.PubSub
@@ -75,108 +66,15 @@ sequenceDiagram
 `AwardsVoter.Context.Application.config_change/3` forwards Phoenix endpoint
 runtime configuration changes to `AwardsVoter.Web.Endpoint`.
 
-## DETS Table Processes
+## PostgreSQL Persistence
 
-### ShowTable
+`ShowTable` and `BallotTable` are persistence modules, not processes. They
+use `AwardsVoter.Repo` to read and write PostgreSQL. Batch saves run in
+transactions; the database manages concurrent access. Production migrations
+run before the endpoint starts.
 
-`AwardsVoter.Context.Tables.ShowTable` is a named `GenServer` registered as
-`AwardsVoter.Context.Tables.ShowTable`.
-
-```mermaid
-flowchart LR
-    Context[Admin context]
-    Server[ShowTable GenServer]
-    DETS[:dets show file]
-    Backup[BackupServer module functions]
-
-    Context -->|GenServer.call| Server
-    Server <-->|open/read/write/close| DETS
-    Server -. calls at startup when enabled .-> Backup
-    Backup -. download/restore .-> DETS
-```
-
-The process owns operations for:
-
-- `:get_all`
-- `{:lookup, show_id}`
-- `{:upsert, show_tuples}`
-- `{:delete, show_id}`
-
-It opens the environment-specific `.dets` file during `init/1`. On termination,
-it closes the DETS file.
-
-The module is started with `restart: :transient`, inherited from `use
-GenServer, restart: :transient`. This means the application process supervisor
-allows normal exits to stop cleanly but restarts abnormal exits.
-
-### BallotTable
-
-`AwardsVoter.Context.Tables.BallotTable` is a separate named `GenServer` for
-ballots.
-
-```mermaid
-flowchart LR
-    Context[Ballots context]
-    Server[BallotTable GenServer]
-    DETS[:dets ballot file]
-    Backup[BackupServer module functions]
-
-    Context -->|GenServer.call| Server
-    Server <-->|open/read/write/close| DETS
-    Server -. calls at startup when enabled .-> Backup
-    Backup -. download/restore .-> DETS
-```
-
-All ballot operations are serialized through this process, including:
-
-- ballot lookup by UUID;
-- lookup by voter plus show;
-- list ballots for a voter;
-- list ballots for a show;
-- complete ballot insert/update;
-- delete.
-
-The DETS match/selection work is executed inside the table `GenServer`
-callback. Callers wait for the callback to reply, providing simple in-process
-serialization at the cost of serial reads and writes.
-
-## BackupServer Process
-
-`AwardsVoter.Context.Tables.BackupServer` is a named `GenServer`. During
-table startup, restoration is a direct function call executed by each table
-process before the backup server starts; periodic uploads run in the backup
-server process.
-
-```mermaid
-sequenceDiagram
-    participant Sup as Context.Supervisor
-    participant Backup as BackupServer process
-    participant Show as ShowTable
-    participant Ballot as BallotTable
-    participant S3 as S3
-
-    Sup->>Show: start with download_backups
-    Note over Show: Call BackupServer.download_table_if_empty
-    Show->>S3: download show file if missing/small
-    Sup->>Ballot: start with download_backups
-    Note over Ballot: Call BackupServer.download_table_if_empty
-    Ballot->>S3: download ballot file if missing/small
-    Sup->>Backup: start
-    Backup->>Backup: send :upload_backup immediately
-    Backup->>Backup: schedule first timer
-    Backup->>S3: attempt initial uploads of existing files
-    Backup->>Backup: schedule second timer
-    loop each timer chain
-        Backup->>S3: attempt uploads of existing files
-        Backup->>Backup: schedule next timer after 1 hour
-    end
-```
-
-The server handles timer messages with `handle_info/2`. Startup and the
-immediate upload each schedule a timer, creating two recurring chains. It
-does not spawn a separate supervised worker per upload.
-
-Backups and S3 recovery are disabled by default in all environments.
+The legacy DETS/S3 backup server is not started and does not back up
+PostgreSQL. Gigalixir's free database provides no automatic backups.
 
 ## Telemetry Process
 
@@ -196,9 +94,8 @@ flowchart TD
     Metrics --> LiveDashboard
 ```
 
-Phoenix endpoint and router telemetry events are consumed as metrics; no
-database metric is active because the application does not run an Ecto
-repository.
+Phoenix endpoint and router telemetry events are consumed as metrics; database
+metrics are currently commented out.
 
 ## Phoenix Endpoint and Request Processes
 
@@ -214,7 +111,7 @@ sequenceDiagram
     participant Router as AwardsVoter.Web.Router
     participant Controller as Phoenix Controller
     participant Context as Admin/Ballots Context
-    participant Table as Registered Table GenServer
+    participant Table as PostgreSQL via Repo
 
     Browser->>Cowboy: HTTP request
     Cowboy->>Endpoint: connection/request
@@ -222,7 +119,7 @@ sequenceDiagram
     Endpoint->>Router: dispatch browser pipeline
     Router->>Controller: route match
     Controller->>Context: business operation
-    Context->>Table: GenServer.call
+    Context->>Table: query or save
     Table-->>Context: reply
     Context-->>Controller: domain result
     Controller-->>Browser: rendered HTML response
@@ -255,20 +152,20 @@ sequenceDiagram
     participant Endpoint as Phoenix Endpoint
     participant LV as LiveView Process
     participant Context as Admin/Ballots Context
-    participant Table as Table GenServer
+    participant Table as PostgreSQL via Repo
     participant PubSub as Phoenix.PubSub
 
     Browser->>Endpoint: HTTP mount request
     Endpoint->>LV: start/coordinate LiveView mount
     LV->>Context: load show/ballot
-    Context->>Table: GenServer.call
+    Context->>Table: query
     Table-->>Context: data
     Context-->>LV: assigns
     LV-->>Browser: initial HTML
     Browser->>LV: LiveView WebSocket event
     LV->>LV: handle_event/patch/update assigns
     LV->>Context: save/show/winner operation
-    Context->>Table: GenServer.call
+    Context->>Table: save
     Table-->>LV: :ok/error
     LV->>PubSub: broadcast_from
     PubSub-->>LV: relevant subscribed LiveViews
@@ -358,15 +255,15 @@ sequenceDiagram
     participant PubSub as Phoenix.PubSub
     participant Admin as Admin Context
     participant Ballots as Ballots Context
-    participant ShowTable as ShowTable GenServer
-    participant BallotTable as BallotTable GenServer
+    participant ShowTable as ShowTable via Repo
+    participant BallotTable as BallotTable via Repo
 
     Browser->>LV: mount/event
     LV->>Admin: show operation
-    Admin->>ShowTable: GenServer.call
+    Admin->>ShowTable: query or save
     ShowTable-->>Admin: show data/:ok
     LV->>Ballots: ballot operation
-    Ballots->>BallotTable: GenServer.call
+    Ballots->>BallotTable: query or save
     BallotTable-->>Ballots: ballot data/:ok
     LV->>PubSub: broadcast_from
     PubSub-->>LV: broadcast to other LiveViews
@@ -377,16 +274,13 @@ sequenceDiagram
 
 - The top-level supervisor uses `:one_for_one`, so a failed child is restarted
   independently.
-- `ShowTable` and `BallotTable` use transient restart behavior, and are named
-  processes.
-- If a table process restarts, its `init/1` reopens the DETS file.
-- If a table process is unavailable briefly during startup or restart, context
-  calls may fail rather than routing around the missing GenServer.
+- If PostgreSQL is unavailable, persistence calls can fail until connectivity
+  is restored.
 - The LiveView process owns transient UI state; reconnecting may rerun its
-  `mount/3` and reload shared state from DETS.
+  `mount/3` and reload shared state from PostgreSQL.
 - PubSub state is in the application process supervision tree, while broadcasts
   are transient messages rather than persisted records.
-- The backup process is optional and scheduled independently of table writes.
+- The legacy backup process is not started.
 
 ## Scope of This Document
 

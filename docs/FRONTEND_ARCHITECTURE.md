@@ -18,7 +18,7 @@ flowchart LR
     HTML --> Browser
     Browser <-->|LiveView WebSocket| LiveView
     LiveView --> Context[Admin and Ballots contexts]
-    Context --> Tables[(DETS tables)]
+    Context --> Tables[(PostgreSQL)]
     PubSub[Phoenix PubSub] -->|show events| LiveView
     Browser <-->|email and password| Firebase[Firebase Authentication]
 ```
@@ -73,7 +73,7 @@ sequenceDiagram
     participant B as Browser
     participant P as Phoenix endpoint/router
     participant L as LiveView
-    participant C as Context and DETS
+    participant C as Context and PostgreSQL
 
     B->>P: HTTP request for LiveView page
     P->>L: Disconnected mount and render

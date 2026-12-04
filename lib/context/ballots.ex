@@ -24,8 +24,7 @@ defmodule AwardsVoter.Context.Ballots do
   def create_ballot(ballot_map) do
     with {:ok, ballot} <- Ballot.create(ballot_map),
          ballot <- Ballot.add_id(ballot),
-         :ok <- BallotTable.save([{ballot.id, ballot}])
-      do
+         :ok <- BallotTable.save([{ballot.id, ballot}]) do
       ballot
     end
   end
@@ -42,10 +41,7 @@ defmodule AwardsVoter.Context.Ballots do
   end
 
   def fetch_ballots_for_show(show_id) do
-    case BallotTable.all_ballots_for_show(show_id) do
-      {:error, _} -> []
-      ballots -> ballots
-    end
+    BallotTable.all_ballots_for_show(show_id)
   end
 
   def count_correct_votes(%Ballot{votes: votes}) do

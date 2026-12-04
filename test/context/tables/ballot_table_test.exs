@@ -3,17 +3,6 @@ defmodule AwardsVoter.Context.Tables.BallotTableTest do
 
   alias AwardsVoter.Context.Tables.BallotTable
 
-  setup do
-    ballot_table_name = Application.get_env(:awards_voter, :ballot_table_name)
-    :ok = :dets.delete_all_objects(ballot_table_name)
-
-    on_exit(fn ->
-      :ok = :dets.delete_all_objects(ballot_table_name)
-    end)
-
-    :ok
-  end
-
   test "all/0 should return all the ballots in the table" do
     ballot = build(:ballot)
     assert [] == BallotTable.all()
@@ -77,7 +66,7 @@ defmodule AwardsVoter.Context.Tables.BallotTableTest do
     assert [ballot] == BallotTable.all()
   end
 
-  test "save/1 should insert/update in dets based on ballot id already existing" do
+  test "save/1 inserts or updates based on ballot id" do
     ballot_1 = build(:ballot)
     :ok = BallotTable.save([{ballot_1.id, ballot_1}])
     assert [ballot_1] == BallotTable.all()
@@ -88,6 +77,10 @@ defmodule AwardsVoter.Context.Tables.BallotTableTest do
     assert ballot_1.id == new_ballot.id
     assert :ok = BallotTable.save([{new_ballot.id, new_ballot}, {ballot_2.id, ballot_2}])
     assert MapSet.new([new_ballot, ballot_2]) == MapSet.new(BallotTable.all())
+    assert [] == BallotTable.all_ballots_for_voter(ballot_1.voter)
+    assert [new_ballot] == BallotTable.all_ballots_for_voter(new_ballot.voter)
+    assert :not_found == BallotTable.get_by_voter_and_show(ballot_1.voter, ballot_1.show_id)
+    assert new_ballot == BallotTable.get_by_voter_and_show(new_ballot.voter, new_ballot.show_id)
   end
 
   test "delete/1 should return :ok if it successfully deleted ballot from table" do

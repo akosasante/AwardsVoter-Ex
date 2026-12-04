@@ -28,13 +28,9 @@ defmodule AwardsVoter.DataCase do
     end
   end
 
-  setup _tags do
-    #    :ok = Ecto.Adapters.SQL.Sandbox.checkout(AwardsVoter.Repo)
-
-    #    unless tags[:async] do
-    #      Ecto.Adapters.SQL.Sandbox.mode(AwardsVoter.Repo, {:shared, self()})
-    #    end
-
+  setup tags do
+    owner = Ecto.Adapters.SQL.Sandbox.start_owner!(AwardsVoter.Repo, shared: not tags[:async])
+    on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(owner) end)
     :ok
   end
 

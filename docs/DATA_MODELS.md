@@ -2,25 +2,20 @@
 
 ## Storage Overview
 
-The application uses Ecto embedded schemas for model structure, changesets,
-validation, and JSON-shaped data conversion. It does not use an Ecto repository
-or relational tables.
+The application uses Ecto embedded schemas for model structure and validation.
+An Ecto repository persists data to PostgreSQL:
 
-Persistent application data is stored in Erlang DETS files through two
-`GenServer` modules:
+| Domain object | Persistence module | PostgreSQL table |
+| --- | --- | --- |
+| `Show` | `AwardsVoter.Context.Tables.ShowTable` | `shows` |
+| `Ballot` | `AwardsVoter.Context.Tables.BallotTable` | `ballots` |
 
-| Domain object | DETS table | Environment table names | Key/value shape |
-| --- | --- | --- | --- |
-| `Show` | `AwardsVoter.Context.Tables.ShowTable` | `dev_show.dets`, `test_show_table.dets`, `show.dets` | `{show.id, Show}` |
-| `Ballot` | `AwardsVoter.Context.Tables.BallotTable` | `dev_ballot.dets`, `test_ballot_table.dets`, `ballot.dets` | `{ballot.id, Ballot}` |
-
-Shows and ballots receive UUIDs in the application context. `ShowTable` and
-`BallotTable` serialize all reads and writes as `GenServer.call/3` operations.
-Environment-specific names come from `config/*.exs`.
+Shows and ballots receive UUIDs in the application context. Each row stores a
+JSON representation of its embedded model; ballot voter and show IDs are also
+stored in indexed columns.
 
 `Category`, `Contestant`, and `Vote` are embedded objects. They are not stored
-in independent DETS tables or assigned application-level primary keys for
-normal storage. Consequently, relationships are represented by embedded copies
+in independent database tables. Consequently, relationships are represented by embedded copies
 rather than database foreign keys.
 
 ## Object Relationship Model
@@ -98,7 +93,7 @@ airs, and whether voting is enabled.
 
 | Field | Type | Required | User-facing/application meaning |
 | --- | --- | --- | --- |
-| `id` | UUID string | Generated on creation | Stable identifier used in routes, ballot `show_id`, DETS keys, and PubSub topics |
+| `id` | UUID string | Generated on creation | Stable identifier used in routes, ballot `show_id`, database keys, and PubSub topics |
 | `name` | string | Yes | Name shown on the home page and show/admin screens |
 | `description` | string | No | Administrative or public description of the show |
 | `air_datetime` | ISO-8601-style string | No | Show start time used to determine the voting deadline |
@@ -111,7 +106,7 @@ generates an ID if none exists and saves the show through `ShowTable`.
 The air-time check gives users a ten-minute voting buffer after `air_datetime`.
 An empty or `nil` air date is treated as permitting voting.
 
-**DETS storage:** One complete show, including all embedded categories and
+**PostgreSQL storage:** One complete show, including all embedded categories and
 contestants, is stored under its UUID in `ShowTable`.
 
 **Main operations:**
@@ -138,7 +133,7 @@ entered, the actual winner.
 | `contestants` | embedded contestant list | No | Nominees that a user can select |
 | `winner` | embedded contestant | No | Official winner selected by an administrator |
 
-Categories are embedded in `Show.categories`; they are not separate DETS keys.
+Categories are embedded in `Show.categories`; they are not separate database rows.
 Administrators may add, remove, or update categories. The category name is used
 as a lookup key by application code, but it is not globally unique unless
 unique within a show.
@@ -188,7 +183,7 @@ ballot-vs-ballot comparison.
 
 | Field | Type | Required | User-facing/application meaning |
 | --- | --- | --- | --- |
-| `id` | UUID string | Generated on creation | Stable ballot route and DETS key |
+| `id` | UUID string | Generated on creation | Stable ballot route and database key |
 | `voter` | string | Yes | Firebase user UID used to associate one voter with a show |
 | `ballot_name` | string | Yes | Display name entered by the voter or derived from their email |
 | `show_id` | UUID string | Yes | Identifies the show; used to load show data and find ballots |
@@ -198,7 +193,8 @@ ballot-vs-ballot comparison.
 `votes` collection is optional at changeset level, allowing a ballot to be
 created before category selections are submitted.
 
-The application prevents a voter from having multiple ballots for the same show:
+The normal form reopens an existing voter/show ballot; there is no database
+uniqueness constraint, so concurrent requests can create duplicates:
 
 ```text
 BallotTable.get_by_voter_and_show(voter, show_id)
@@ -208,7 +204,7 @@ When a voter returns, the existing ballot is reopened and renamed if a new
 display name is supplied. Editing replaces the ballot's `votes` list and saves
 the complete ballot.
 
-**DETS storage:** One complete ballot, including embedded vote records, is
+**PostgreSQL storage:** One complete ballot, including embedded vote records, is
 stored under `ballot.id` in `BallotTable`.
 
 **Main operations:**
@@ -248,7 +244,7 @@ a winner later. Scoreboard and summary code generally resolves the winner from
 the current `Show` and matches it against the vote's contestant name, rather
 than relying only on the winner copy stored inside the vote.
 
-**DETS storage:** A vote is not stored independently. It is nested in the
+**PostgreSQL storage:** A vote is not stored independently. It is nested in the
 `Ballot.votes` collection and persisted together with the ballot.
 
 **Scoring method:**
@@ -264,36 +260,10 @@ ballots.
 
 ## Persistence Indexing and Queries
 
-DETS provides key/value storage rather than a relational query engine.
-`BallotTable` performs the following application-level lookup patterns:
-
-| Operation | Mechanism | Identity |
-| --- | --- | --- |
-| Look up a ballot | `:dets.lookup/2` | `ballot.id` |
-| Look up all ballots | `:dets.match/2` | All `{id, ballot}` records |
-| Find one voter/show pair | `:dets.select/2` match spec | `voter` plus `show_id` |
-| Find all ballots for a voter | `:dets.select/2` match spec | `voter` |
-| Find all ballots for a show | `:dets.select/2` match spec | `show_id` |
-| Look up a show | `:dets.lookup/2` | `show.id` |
-| Find all shows | `:dets.match/2` | All `{id, show}` records |
-
-There is no secondary index implementation for voters or show IDs. These lookups
-scan ballot records using ETS match specifications and are therefore dependent
-on DETS table size. This is adequate for the application's current small-data
-model but would require an index or database migration for large-scale use.
-
-## Environment Table Mapping
-
-| Mix environment | Show table | Ballot table | Backups |
-| --- | --- | --- | --- |
-| `dev` | `:dev_show` / `dev_show.dets` | `:dev_ballot` / `dev_ballot.dets` | Disabled in `config/dev.exs` |
-| `test` | `:test_show_table` / `test_show_table.dets` | `:test_ballot_table` / `test_ballot_table.dets` | Disabled in `config/test.exs` |
-| `prod` | `:show` / `show.dets` | `:ballot` / `ballot.dets` | Disabled by default |
-
-Optional `BackupServer` uploads these files to the `awards-voter-backups` S3
-bucket under `dev/` or `prod/` prefixes. Its one-hour scheduling currently
-creates two timer chains. Table startup also attempts to restore missing or
-undersized local DETS files.
+PostgreSQL uses primary keys for show and ballot IDs, and indexes ballot
+`voter` and `show_id`. The complete nested data is stored as JSON. Development,
+test, and production use separate databases; see
+[configuration](DEPENDENCIES_AND_CONFIG.md#configuration-layout).
 
 ## Data Lifecycle Example
 

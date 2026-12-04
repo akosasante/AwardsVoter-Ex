@@ -24,7 +24,6 @@ defmodule AwardsVoter.Web.AdminUploadTest do
     assert File.read!(upload.path) == json
 
     assert "/admin/shows/" <> id = redirected_to(conn)
-    on_exit(fn -> ShowTable.delete(id) end)
     show = ShowTable.get(id)
     assert show.name == "Uploaded show"
     assert [%{name: "Category", contestants: [%{name: "Contestant"}]}] = show.categories

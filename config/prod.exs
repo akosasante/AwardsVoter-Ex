@@ -53,8 +53,4 @@ config :logger, level: :info
 #
 # Check `Plug.SSL` for all available options in `force_ssl`.
 
-config :awards_voter,
-       show_table_name: :show,
-       ballot_table_name: :ballot
-
-config :awards_voter, environment: :prod
+config :awards_voter, environment: :prod, start_migrator: true
