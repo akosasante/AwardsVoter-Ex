@@ -41,3 +41,6 @@ priv/static/
 # variables.
 config/*.secret.exs
 /config/releases.exs
+
+# test dets files
+test_*.dets
