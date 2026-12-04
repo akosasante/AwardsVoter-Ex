@@ -26,7 +26,7 @@ jobs:
       with:
         version-file: .tool-versions
         version-type: strict
-    - uses: actions/setup-node@v4
+    - uses: actions/setup-node@v7
       with:
         node-version: '26.13.1'
     - name: Install Dependencies
