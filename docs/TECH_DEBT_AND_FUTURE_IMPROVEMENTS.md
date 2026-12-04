@@ -186,6 +186,23 @@ verified migration report. Test importing actual existing DETS data—including
 older struct/module versions—before making claims about what can be recovered.
 Maintain a rollback copy, compare counts and sample ballots, and test a restore.
 
+### Potential relational improvements
+
+Keep the current JSONB model for now. If stronger integrity or reporting becomes
+important, consider moving show and ballot fields into columns while retaining
+nested JSON, adding a show foreign key and evaluating voter/show uniqueness.
+First check for orphaned ballots and duplicate voter/show pairs before adding
+constraints; the current application permits both.
+
+A larger redesign could put categories, contestants, and votes in separate
+tables. This would support targeted queries and relational constraints, but
+requires changes to persistence and application flows, plus a migration of
+existing data. Decide whether votes should preserve historical snapshots or
+reference current category and contestant details. Separate rows would also
+consume Gigalixir's free 10,000-row limit faster. Follow the deployment
+compatibility guidance in [README.md](../README.md#database-migration-compatibility)
+and verify a backup and restore before migrating existing records.
+
 For ongoing history, the preference is to keep all shows and ballots if
 practical; archiving or deleting records older than two years is an acceptable
 fallback, not a decided automatic deletion policy. Retain shows, categories,

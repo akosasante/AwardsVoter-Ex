@@ -31,10 +31,13 @@ in [mix.lock](../mix.lock) and [assets/package-lock.json](../assets/package-lock
    Alternatively, `mix setup` runs `mix deps.get` and `npm install --prefix
    assets` after Hex and Rebar are available.
 
-3. Start PostgreSQL, create and migrate the development database, generate the
-   local HTTPS certificate, then start the server:
+3. Start PostgreSQL with Docker Compose (or `podman compose`), create and
+   migrate the development database, generate the local HTTPS certificate,
+   then start the server:
 
    ```sh
+   docker compose up -d
+   docker compose ps
    mix ecto.create
    mix ecto.migrate
    mix phx.gen.cert
@@ -44,6 +47,9 @@ in [mix.lock](../mix.lock) and [assets/package-lock.json](../assets/package-lock
    Open [https://localhost:4001](https://localhost:4001). The certificate is
    self-signed, so the browser may require a trust exception. The development
    endpoint starts a webpack watcher to build the assets.
+   Wait until the PostgreSQL service is healthy before creating the database.
+   The Compose named volume persists both development and test databases.
+   See [README.md](../README.md) for a port override and test setup.
 
 4. To exercise ballot creation, an available Firebase Authentication project
    with email/password sign-in and the appropriate authorized browser domain
