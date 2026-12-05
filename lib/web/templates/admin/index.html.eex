@@ -1,10 +1,12 @@
-<section class="py-4 px-10 flex flex-col items-stretch w-auto">
-  <h1>Admin Show Management</h1>
-  <%= link "Fetch nominations", to: "/admin/shows/import", class: "bg-yellow-500 hover:bg-yellow-400 font-bold py-2 px-4 rounded" %>
-  <%= form_for @conn, Routes.admin_path(@conn, :upload_show_json), [multipart: true], fn f -> %>
-  <%= file_input f, :show_json, [accept: ".json, application/json"] %>
-  <%= submit "Upload Show", class: "bg-yellow-500 hover:bg-yellow-400 font-bold py-2 px-4 rounded w-1/4" %>
-  <% end %>
+<section class="py-4 px-4 sm:px-10 flex flex-col items-stretch w-auto">
+  <h1 class="mb-4">Admin Show Management</h1>
+  <div class="flex flex-col items-center gap-4 mb-6">
+    <%= link "Fetch nominations", to: "/admin/shows/import", class: "bg-yellow-500 hover:bg-yellow-400 font-bold py-2 px-4 rounded" %>
+    <%= form_for @conn, Routes.admin_path(@conn, :upload_show_json), [multipart: true, class: "flex flex-col sm:flex-row items-center gap-3"], fn f -> %>
+      <%= file_input f, :show_json, [accept: ".json, application/json", class: "max-w-full"] %>
+      <%= submit "Upload Show", class: "bg-yellow-500 hover:bg-yellow-400 font-bold py-2 px-4 rounded" %>
+    <% end %>
+  </div>
 
   <%= for show <- @shows do %>
     <div class="flex flex-col bg-gray-100 p-4 rounded-sm my-2">

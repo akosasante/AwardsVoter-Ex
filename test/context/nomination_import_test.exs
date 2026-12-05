@@ -11,7 +11,9 @@ defmodule AwardsVoter.Context.NominationImportTest do
           <tr><td>
             <div data-mw='Award category'>Category #{category}</div>
             <ul>
-              <li>Entry 1<ul><li>Producer credit</li></ul></li>
+              <li>Entry 1<ul><li>Producer credit</li></ul>
+                <ol><li>First work (A)</li><li>Second work (S)</li><li>Third work (T)</li></ol>
+              </li>
               <li>Entry 2</li><li>Entry 3</li><li>Entry 4</li><li>Entry 5</li>
             </ul>
           </td></tr>
@@ -21,7 +23,12 @@ defmodule AwardsVoter.Context.NominationImportTest do
     assert length(categories) == 100
     assert %{name: "Category 1", contestants: contestants} = hd(categories)
     assert length(contestants) == 5
-    assert hd(contestants) == %{name: "Entry 1", description: "Producer credit"}
+
+    assert hd(contestants) == %{
+             name: "Entry 1",
+             description:
+               "Producer credit\nFirst work (album)\nSecond work (single)\nThird work (track)"
+           }
 
     assert {:error, _} =
              NominationImport.parse(

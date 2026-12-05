@@ -162,7 +162,8 @@ defmodule AwardsVoter.Context.NominationImport do
       |> Enum.filter(&match?({"ul", _, _}, &1))
       |> Enum.flat_map(&direct_children(&1, "li"))
       |> Enum.map(fn nominee ->
-        credits = nominee |> Floki.find("ul > li") |> Enum.map_join("; ", &text/1)
+        credits = nominee |> nominee_credits() |> Enum.join("\n")
+
         %{name: text(nominee), description: credits}
       end)
 
@@ -179,10 +180,31 @@ defmodule AwardsVoter.Context.NominationImport do
 
   defp text(node) do
     node
-    |> Floki.filter_out("style, sup, ul")
+    |> Floki.filter_out("style, sup, ul, ol")
     |> Floki.text()
     |> String.replace(~r/[\s\x{00a0}]+/u, " ")
     |> String.trim()
+  end
+
+  defp nominee_credits({_tag, _attrs, children}) do
+    Enum.flat_map(children, fn
+      {"ul", _, _} = list -> Enum.map(direct_children(list, "li"), &text/1)
+      {"ol", _, _} = list -> Enum.map(direct_children(list, "li"), &work_text/1)
+      _ -> []
+    end)
+  end
+
+  defp work_text(node) do
+    text = text(node)
+
+    case Regex.run(~r/\s*\(([AST])\)\s*$/, text) do
+      [suffix, code] ->
+        label = %{"A" => "album", "S" => "single", "T" => "track"}[code]
+        String.trim_trailing(text, suffix) <> " (#{label})"
+
+      nil ->
+        text
+    end
   end
 
   defp validate(categories, expected, key) do

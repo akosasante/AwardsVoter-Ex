@@ -23,34 +23,36 @@ defmodule AwardsVoter.Web.AdminNominationImport do
 
   def render(assigns) do
     ~H"""
-    <section class="py-4 px-10">
-      <h1>Fetch nominations</h1>
-      <p>Review Wikipedia nominations against the official list before creating a show.</p>
-      <p><a href="/admin/shows">Back to show management</a></p>
-      <form phx-submit="fetch">
-        <label for="source">Award show</label>
-        <select id="source" name="source">
+    <section class="py-4 px-4 sm:px-10 max-w-4xl mx-auto">
+      <h1 class="text-2xl font-bold mb-3">Fetch nominations</h1>
+      <p class="mb-3">Review Wikipedia nominations against the official list before creating a show.</p>
+      <p class="mb-6">
+        <a href="/admin/shows" class="text-blue-700 border-b border-blue-700 font-semibold">Back to show management</a>
+      </p>
+      <form phx-submit="fetch" class="flex flex-col sm:flex-row items-center justify-center gap-3">
+        <label for="source" class="font-semibold">Award show</label>
+        <select id="source" name="source" class="max-w-full rounded">
           <%= for {key, source} <- Enum.sort_by(@sources, fn {_, source} -> source.name end) do %>
             <option value={key}>{source.name}</option>
           <% end %>
         </select>
-        <button type="submit" disabled={@loading}>Fetch nominations</button>
+        <button type="submit" disabled={@loading} class={["bg-yellow-500 hover:bg-yellow-400 font-bold py-2 px-4 rounded", @loading && "opacity-50 cursor-not-allowed"]}>Fetch nominations</button>
       </form>
-      <%= if @loading do %><p>Fetching nominations…</p><% end %>
-      <%= if @error do %><p role="alert">{@error}</p><% end %>
+      <%= if @loading do %><p class="mt-4">Fetching nominations…</p><% end %>
+      <%= if @error do %><p role="alert" class="mt-4 font-semibold text-red-700">{@error}</p><% end %>
       <%= if @preview do %>
-        <p>
-          Source: <a href={@preview.source.url}>Wikipedia</a>
-          · <a href={@preview.source.official_url}>Official nominations</a>
+        <p class="mt-6">
+          Source: <a href={@preview.source.url} class="text-blue-700 border-b border-blue-700 font-semibold">Wikipedia</a>
+          · <a href={@preview.source.official_url} class="text-blue-700 border-b border-blue-700 font-semibold">Official nominations</a>
           · Retrieved {DateTime.to_iso8601(@preview.fetched_at)}
         </p>
-        <p>Televised status is unknown unless explicitly confirmed by a source.</p>
+        <p class="mt-2">Televised status is unknown unless explicitly confirmed by a source.</p>
         <%= if @matches != [] do %>
-          <p role="alert">Possible existing show found. Compare it below; creation is blocked to protect existing ballots.</p>
+          <p role="alert" class="mt-4 font-semibold">Possible existing show found. Compare it below; creation is blocked to protect existing ballots.</p>
         <% end %>
-        <form id="compare-show" phx-change="compare">
-          <label for="compare">Compare with an existing show</label>
-          <select id="compare" name="show_id">
+        <form id="compare-show" phx-change="compare" class="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
+          <label for="compare" class="font-semibold">Compare with an existing show</label>
+          <select id="compare" name="show_id" class="max-w-full rounded">
             <option value="">None</option>
             <%= for show <- @shows do %>
               <option value={show.id} selected={show.id == @compare_id}>{show.name}</option>
@@ -58,7 +60,7 @@ defmodule AwardsVoter.Web.AdminNominationImport do
           </select>
         </form>
         <%= if @comparison do %>
-          <h2>Read-only comparison: {@comparison.name}</h2>
+          <h2 class="text-xl font-bold mt-6">Read-only comparison: {@comparison.name}</h2>
           <p>Names are compared exactly; review possible renames manually. No existing data will be changed.</p>
           <p>Only in source: {Enum.join(@comparison.source_only, ", ")}</p>
           <p>Only in existing show: {Enum.join(@comparison.existing_only, ", ")}</p>
@@ -66,33 +68,52 @@ defmodule AwardsVoter.Web.AdminNominationImport do
             <p>{item.name}: only in source: {Enum.join(item.source_only, ", ")}; only in existing show: {Enum.join(item.existing_only, ", ")}</p>
           <% end %>
         <% end %>
-        <form id="nomination-review" phx-change="select" phx-submit="create">
-          <label for="show-name">Show name</label>
-          <input id="show-name" name="name" value={@name} required />
-          <label for="air-datetime">Air time (UTC, optional)</label>
-          <input id="air-datetime" type="datetime-local" name="air_datetime" value={@air_datetime} />
-          <p>Without an air time, voting has no automatic deadline.</p>
-          <p>New shows are created with voting disabled. Select categories to include:</p>
+        <form id="nomination-review" phx-change="select" phx-submit="create" class="mt-6 text-left">
+          <div class="flex flex-col sm:flex-row sm:items-end gap-4">
+            <div class="flex flex-col gap-1">
+              <label for="show-name" class="font-semibold">Show name</label>
+              <input id="show-name" name="name" value={@name} required class="max-w-full rounded" />
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="air-datetime" class="font-semibold">Air time (UTC, optional)</label>
+              <input id="air-datetime" type="datetime-local" name="air_datetime" value={@air_datetime} class="max-w-full rounded" />
+            </div>
+          </div>
+          <p class="mt-3">Without an air time, voting has no automatic deadline.</p>
+          <h2 class="text-xl font-bold mt-6">Select categories</h2>
+          <p class="mt-2 mb-4">New shows are created with voting disabled. Select the categories to include:</p>
           <%= for category <- @preview.categories do %>
-            <div class="my-4">
-              <label>
+            <div class="my-4 bg-white border border-gray-300 rounded-lg p-4 shadow-sm">
+              <label class="flex items-start gap-3 cursor-pointer">
                 <input type="checkbox" name="selected[]" value={category.name}
-                  checked={category.name in @selected} disabled={category.pending} />
-                <strong>{category.name}</strong>
+                  checked={category.name in @selected} disabled={category.pending} class="mt-1" />
+                <span>
+                  <strong class="text-lg">{category.name}</strong>
+                  <%= if category.pending do %>
+                    <span class="block text-sm mt-1">Nominees not announced</span>
+                  <% else %>
+                    <%= if reason = Map.get(@suggestions, category.name) do %><span class="block text-sm mt-1">Suggested: {reason}</span><% end %>
+                  <% end %>
+                </span>
               </label>
-              <%= if category.pending do %>
-                <span> — nominees not announced</span>
-              <% else %>
-                <%= if reason = Map.get(@suggestions, category.name) do %><span> — suggested: {reason}</span><% end %>
-                <ul>
+              <%= if not category.pending do %>
+                <ul class="mt-3 divide-y divide-gray-200">
                   <%= for nominee <- category.contestants do %>
-                    <li>{nominee.name}<%= if nominee.description != "" do %> — {nominee.description}<% end %></li>
+                    <li class="py-2">
+                      <span class="font-medium">{nominee.name}</span>
+                      <%= if nominee.description != "" do %>
+                        <details class="mt-1 text-sm">
+                          <summary class="cursor-pointer text-blue-700">Show credits</summary>
+                          <p class="mt-1 text-gray-700 whitespace-pre-line">{nominee.description}</p>
+                        </details>
+                      <% end %>
+                    </li>
                   <% end %>
                 </ul>
               <% end %>
             </div>
           <% end %>
-          <button type="submit" disabled={@matches != []}>Create selected show</button>
+          <button type="submit" disabled={@matches != []} class={["bg-yellow-500 hover:bg-yellow-400 font-bold py-2 px-4 rounded", @matches != [] && "opacity-50 cursor-not-allowed"]}>Create selected show</button>
         </form>
       <% end %>
     </section>
