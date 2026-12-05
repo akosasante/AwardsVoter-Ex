@@ -93,10 +93,10 @@ An internal user record may still exist even if the experience is passwordless.
 
 **Current limitation:** the browser signs into Firebase and sends a UID to
 `BallotNew`, but the server does not verify a Firebase ID token in that flow.
-The admin routes have no admin authorization plug. Ballot URLs and a
-client-supplied UID are not sufficient proof of ownership. Protect admin actions
-and enforce ballot read/edit permissions and voting deadlines on the server
-before adding more identity options.
+Admin routes now use shared server-configured credentials rather than
+individual admin roles. Ballot URLs and a client-supplied UID are not
+sufficient proof of ownership. Enforce ballot read/edit permissions and voting
+deadlines on the server before adding more identity options.
 
 | Approach | Experience and benefits | Trade-offs |
 | --- | --- | --- |

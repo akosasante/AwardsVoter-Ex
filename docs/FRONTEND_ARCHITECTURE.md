@@ -56,6 +56,7 @@ LiveDashboard is routed only in development and test.
 | Compare ballots | `/ballots/:first_ballot/:second_ballot` | `BallotCompare` LiveView |
 | Scoreboard and summary | `/show/:id/scoreboard`, `/show/:id/summary` | `Scoreboard` and `BallotsSummary` LiveViews |
 | List and upload shows | `/admin/shows`, `/admin/shows/json` | `AdminController` and `AdminView` |
+| Fetch and review nominations | `/admin/shows/import` | `AdminNominationImport` |
 | Show details and winners | `/admin/shows/:id` | `AdminController` with embedded `AdminShowDetails` LiveView |
 | Edit show | `/admin/shows/:id/edit` | `AdminShowEdit` LiveView |
 
@@ -139,9 +140,10 @@ The browser-side Firebase sign-in therefore must not be treated as server-side
 authorization of the submitted UID or ballot access.
 
 Phoenix separately uses a signed cookie session; its contents are signed, not
-encrypted by the endpoint configuration. The `/admin` routes have no admin
-authentication or authorization plug in the router. A read-only ballot view is
-a UI option, not proof of an authenticated permission system.
+encrypted by the endpoint configuration. The `/admin` routes require shared
+server-configured HTTP Basic credentials and validate admin LiveView sessions.
+A read-only ballot view is a UI option, not proof of an authenticated permission
+system.
 
 ## Live Updates
 

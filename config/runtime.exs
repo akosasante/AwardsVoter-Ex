@@ -1,5 +1,11 @@
 import Config
 
+if config_env() != :test do
+  config :awards_voter,
+         :admin_credentials,
+         {System.get_env("ADMIN_USERNAME"), System.get_env("ADMIN_PASSWORD")}
+end
+
 if config_env() == :prod do
   database_url =
     System.get_env("DATABASE_URL") ||

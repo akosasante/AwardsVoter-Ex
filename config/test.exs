@@ -24,3 +24,4 @@ config :ex_aws,
   secret_access_key: "test"
 
 config :awards_voter, environment: :test
+config :awards_voter, :admin_credentials, {"test-admin", "test-password"}

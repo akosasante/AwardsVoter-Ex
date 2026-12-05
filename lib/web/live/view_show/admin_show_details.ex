@@ -1,5 +1,6 @@
 defmodule AwardsVoter.Web.AdminShowDetails do
   use AwardsVoter.Web, :live_view
+  on_mount AwardsVoter.Web.AdminAuth
 
   alias AwardsVoter.Context.Admin
   alias AwardsVoter.Context.Models.Show

@@ -17,11 +17,16 @@ defmodule AwardsVoter.Web.Router do
     plug :accepts, ["json"]
   end
 
+  pipeline :admin do
+    plug AwardsVoter.Web.AdminAuth
+  end
+
   scope "/admin", AwardsVoter.Web do
-    pipe_through :browser
+    pipe_through [:browser, :admin]
 
     get "/", AdminController, :admin_index
     get "/shows", AdminController, :list_shows
+    live "/shows/import", AdminNominationImport
     get "/shows/:id", AdminController, :get_show
     live "/shows/:id/edit", AdminShowEdit
     delete "/shows/:id", AdminController, :delete_show

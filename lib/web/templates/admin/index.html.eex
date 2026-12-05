@@ -1,5 +1,6 @@
 <section class="py-4 px-10 flex flex-col items-stretch w-auto">
   <h1>Admin Show Management</h1>
+  <%= link "Fetch nominations", to: "/admin/shows/import", class: "bg-yellow-500 hover:bg-yellow-400 font-bold py-2 px-4 rounded" %>
   <%= form_for @conn, Routes.admin_path(@conn, :upload_show_json), [multipart: true], fn f -> %>
   <%= file_input f, :show_json, [accept: ".json, application/json"] %>
   <%= submit "Upload Show", class: "bg-yellow-500 hover:bg-yellow-400 font-bold py-2 px-4 rounded w-1/4" %>

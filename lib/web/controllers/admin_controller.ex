@@ -23,7 +23,7 @@ defmodule AwardsVoter.Web.AdminController do
         |> assign(:show, show)
         |> live_render(AwardsVoter.Web.AdminShowDetails,
           show: show,
-          session: %{"show_id" => show.id}
+          session: %{"show_id" => show.id, "admin_auth" => get_session(conn, :admin_auth)}
         )
 
       e ->

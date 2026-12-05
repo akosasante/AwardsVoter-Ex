@@ -53,6 +53,7 @@ defmodule AwardsVoter.Web.AdminUploadTest do
 
     :post
     |> Plug.Test.conn("/admin/shows/json", IO.iodata_to_binary(body))
+    |> put_req_header("authorization", "Basic " <> Base.encode64("test-admin:test-password"))
     |> put_req_header("content-type", "multipart/form-data; boundary=#{boundary}")
     |> put_private(:plug_skip_csrf_protection, true)
     |> @endpoint.call(@endpoint.init([]))

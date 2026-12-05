@@ -11,7 +11,14 @@ defmodule AwardsVoter.Web.LiveUpgradeTest do
     show = build(:show, air_datetime: nil)
     :ok = ShowTable.save([{show.id, show}])
 
-    %{show: show}
+    conn =
+      Phoenix.ConnTest.build_conn()
+      |> Plug.Conn.put_req_header(
+        "authorization",
+        "Basic " <> Base.encode64("test-admin:test-password")
+      )
+
+    %{show: show, conn: conn}
   end
 
   test "renders the show and its nested components", %{conn: conn, show: show} do

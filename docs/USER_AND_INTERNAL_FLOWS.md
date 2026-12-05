@@ -22,10 +22,9 @@ flowchart LR
     Predictions -.-> Backup
 ```
 
-Here, **admin** describes someone using the show-management interface, not an
-enforced application role. The current `/admin` routes use the browser pipeline
-without an admin authentication or authorization plug. Firebase sign-in is
-used by the ballot form; it should not be assumed to protect the admin routes.
+Admin routes require shared server-configured HTTP Basic credentials; this is
+not an individual user role. Firebase sign-in is used by the ballot form and
+does not protect the admin routes.
 
 ## Admin: Set Up and Manage a Show
 
@@ -45,8 +44,10 @@ flowchart TD
     Details --> Delete[Delete show]
 ```
 
-1. The admin visits `/admin/shows` to list shows or upload a JSON show.
+1. The admin visits `/admin/shows` to list shows, upload JSON, or fetch
+   supported Wikipedia nominations for review and category selection.
    Successful uploads create a show; failures return to the list with an error.
+   The importer compares possible existing shows without modifying them.
 2. On the show details page, the admin can open the editor, change show
    information and voting availability, and add, edit, or remove categories
    and contestants. Editor changes are persisted when the show is submitted.
@@ -56,6 +57,7 @@ flowchart TD
    record; it does not delete associated ballot records.
 
 Sources: [AdminController](../lib/web/controllers/admin_controller.ex),
+[AdminNominationImport](../lib/web/live/admin_nomination_import.ex),
 [AdminShowEdit](../lib/web/live/edit_show/admin_show_edit.ex), and
 [AdminShowDetails](../lib/web/live/view_show/admin_show_details.ex).
 

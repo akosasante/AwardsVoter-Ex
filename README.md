@@ -22,6 +22,33 @@ Stop it with `docker compose stop`; stopping it preserves the data.
 The existing development endpoint uses HTTPS on port 4001. Visit
 [`localhost:4001`](https://localhost:4001) from your browser.
 
+Admin pages require a shared username and password. Set `ADMIN_USERNAME` and
+`ADMIN_PASSWORD` in the server environment before starting the application.
+Use a unique, strong password and HTTPS; HTTP Basic authentication sends
+credentials with each request and must not be used over plaintext connections.
+Apply login rate limiting at the reverse proxy; this is a shared credential,
+not per-admin accounts or an audit trail.
+If either variable is missing or empty, admin access is disabled. Change the
+credentials and restart the application to revoke existing admin sessions.
+These credentials protect admin routes only; they do not establish ballot
+ownership or authorization.
+
+On `/admin/shows`, choose **Fetch nominations** to review Wikipedia data for
+The Game Awards 2026 or the 69th Grammy Awards. Check nominees against the
+linked official source, select the desired categories, and enter an optional
+UTC air time. Suggestions are based on selected main categories and names used
+in earlier shows; they do not indicate televised categories. Pending categories
+cannot be selected. A new show starts with voting disabled; leaving its air
+time blank means voting has no automatic deadline. Possible existing shows are
+available for read-only comparison and are never overwritten by the importer.
+The existing JSON upload remains available.
+
+The importer links to Wikipedia and records attribution and retrieval time in
+the show description. Wikipedia's layout or nominations may change, so the
+importer fails rather than accepting unexpected category or nominee counts or
+an unexpected format.
+The Golden Globes, Oscars, and Tony Awards do not yet have importers.
+
 Run `mix hex.audit`, `mix compile --warnings-as-errors`, `mix credo`,
 `mix sobelow --router lib/web/router.ex --private --skip --exit high`,
 `mix dialyzer`, and `mix test` to check the project. Sobelow findings are

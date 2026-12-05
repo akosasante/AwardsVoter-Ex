@@ -73,8 +73,9 @@ are required for the database.
 | `phoenix_ecto` | Phoenix integration with Ecto changesets; models use embedded Ecto schemas for validation |
 | `ecto_sql`, `postgrex` | PostgreSQL repository, migrations, and driver |
 | `jason` | JSON parsing and encoding, including show uploads |
+| `floki` | Parsing the supported Wikipedia nomination pages |
 | `ex2ms` | Legacy DETS match specification dependency |
-| `ex_aws`, `ex_aws_s3`, `hackney`, `sweet_xml` | Legacy S3 backup integration and its HTTP/XML support; not started |
+| `ex_aws`, `ex_aws_s3`, `hackney`, `sweet_xml` | Legacy S3 backup integration and its HTTP/XML support; `hackney` also fetches nominations |
 | `tz` | Time-zone handling for show air times |
 | `phoenix_live_dashboard`, `telemetry_metrics`, `telemetry_poller` | Metrics and the development/test LiveDashboard |
 | `phoenix_live_reload` | Development browser reload support |

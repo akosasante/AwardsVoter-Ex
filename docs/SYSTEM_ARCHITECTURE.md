@@ -85,7 +85,7 @@ The browser UI is split into two main areas:
 - **Ballot area:** home page, new/edit/compare ballot flows, ballot display,
   show scoreboard, and show ballot summary.
 - **Admin area:** show listing, show details, show editing, category editing,
-  contestant editing, deletion, and JSON show upload.
+  contestant editing, deletion, JSON show upload, and nomination review.
 
 ### Frontend assets
 
@@ -151,6 +151,7 @@ The admin routes are under `/admin`:
 
 - `/admin` - admin home
 - `/admin/shows` - show list
+- `/admin/shows/import` - fetch and review supported nomination lists
 - `/admin/shows/:id` - show details
 - `/admin/shows/:id/edit` - LiveView show editor
 - `/admin/shows/:id` - delete show
