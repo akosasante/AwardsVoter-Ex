@@ -33,6 +33,39 @@ defmodule AwardsVoter.Web.AdminAuthTest do
     assert conn.status == 401
   end
 
+  test "show cards link web addresses while escaping description text", %{conn: conn} do
+    description =
+      ~s|Source: https://en.wikipedia.org/wiki/Example_(film) (license: https://creativecommons.org/licenses/by-sa/4.0/). <script>alert("x")</script> javascript:alert(1) https://[|
+
+    show = build(:show, description: description, air_datetime: nil)
+    :ok = ShowTable.save([{show.id, show}])
+
+    conn =
+      conn
+      |> put_req_header(
+        "authorization",
+        Plug.BasicAuth.encode_basic_auth("test-admin", "test-password")
+      )
+      |> get("/admin/shows")
+
+    document = Floki.parse_document!(html_response(conn, 200))
+    card = Floki.find(document, "div") |> Enum.find(&(Floki.text(&1) =~ description))
+    assert card
+
+    assert Floki.attribute(card, "a[target='_blank']", "href") == [
+             "https://en.wikipedia.org/wiki/Example_(film)",
+             "https://creativecommons.org/licenses/by-sa/4.0/"
+           ]
+
+    assert Floki.attribute(card, "a[target='_blank']", "rel") == [
+             "noopener noreferrer",
+             "noopener noreferrer"
+           ]
+
+    assert Floki.find(card, "script") == []
+    assert Floki.text(card) =~ ~s|<script>alert("x")</script> javascript:alert(1)|
+  end
+
   test "an isolated admin LiveView cannot mount without an authenticated session", %{conn: conn} do
     show = build(:show)
     :ok = ShowTable.save([{show.id, show}])
