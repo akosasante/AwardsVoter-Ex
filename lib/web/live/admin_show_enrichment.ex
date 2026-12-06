@@ -10,16 +10,11 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
       %Show{} = show ->
         sources = Map.merge(NominationImport.sources(), ShowEnrichment.trailer_sources())
 
-        source_key =
-          Enum.find_value(sources, "", fn {key, source} ->
-            if source.name == show.name, do: key
-          end)
-
         {:ok,
          assign(socket,
            show: show,
            sources: sources,
-           source_key: source_key,
+           source_key: matching_source(sources, show.name),
            scope: scope(params),
            preview: nil,
            review_selections: nil,
@@ -32,6 +27,12 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
       _ ->
         {:ok, socket |> put_flash(:error, "Show not found.") |> redirect(to: "/admin/shows")}
     end
+  end
+
+  defp matching_source(sources, name) do
+    Enum.find_value(sources, "", fn {key, source} ->
+      if source.name == name, do: key
+    end)
   end
 
   def render(assigns) do

@@ -46,29 +46,7 @@ defmodule AwardsVoter.Context.ShowEnrichment do
         |> Enum.map_reduce(%{requests: 0, error: nil, skipped: 0}, fn {category, index}, state ->
           progress.(index, total)
 
-          contestants =
-            case scope do
-              {:contestant, _, id} -> Enum.filter(category.contestants, &(&1.id == id))
-              _ -> category.contestants
-            end
-
-          {nominees, state} =
-            Enum.map_reduce(contestants, state, fn contestant, state ->
-              {trailers, error, state} = trailer_search(contestant.name, source.medium, state)
-
-              {%{
-                 contestant: contestant,
-                 wiki_url: nil,
-                 music: [],
-                 music_note: nil,
-                 pending_searches: [],
-                 error: error,
-                 trailers: trailers
-               }, state}
-            end)
-
-          {%{category: category, descriptions: [], source_missing: false, contestants: nominees},
-           state}
+          trailer_category(category, scope, source.medium, state)
         end)
 
       {:ok,
@@ -101,6 +79,34 @@ defmodule AwardsVoter.Context.ShowEnrichment do
 
       {:ok, %{source: nominations.source, categories: results, music_state: state}}
     end
+  end
+
+  defp scoped_contestants(category, {:contestant, _, id}),
+    do: Enum.filter(category.contestants, &(&1.id == id))
+
+  defp scoped_contestants(category, _scope), do: category.contestants
+
+  defp trailer_category(category, scope, medium, state) do
+    {nominees, state} =
+      category
+      |> scoped_contestants(scope)
+      |> Enum.map_reduce(state, &trailer_nominee(&1, medium, &2))
+
+    {%{category: category, descriptions: [], source_missing: false, contestants: nominees}, state}
+  end
+
+  defp trailer_nominee(contestant, medium, state) do
+    {trailers, error, state} = trailer_search(contestant.name, medium, state)
+
+    {%{
+       contestant: contestant,
+       wiki_url: nil,
+       music: [],
+       music_note: nil,
+       pending_searches: [],
+       error: error,
+       trailers: trailers
+     }, state}
   end
 
   defp trailer_search(title, medium, state) do
@@ -141,32 +147,28 @@ defmodule AwardsVoter.Context.ShowEnrichment do
       {:error, "Apple requested a delay. Retry after #{remaining} seconds."}
     else
       {categories, state} =
-        Enum.map_reduce(preview.categories, state, fn category, state ->
-          {contestants, state} =
-            Enum.map_reduce(category.contestants, state, fn nominee, state ->
-              if nominee.pending_searches == [] do
-                {nominee, state}
-              else
-                {music, note, error, pending, state} =
-                  run_searches(nominee.pending_searches, state, fn phase, count ->
-                    progress.(phase, count, nominee.contestant.name)
-                  end)
-
-                {%{
-                   nominee
-                   | music: music,
-                     music_note: note,
-                     error: error,
-                     pending_searches: pending
-                 }, state}
-              end
-            end)
-
-          {%{category | contestants: contestants}, state}
-        end)
+        Enum.map_reduce(preview.categories, state, &retry_category(&1, &2, progress))
 
       {:ok, %{preview | categories: categories, music_state: state}}
     end
+  end
+
+  defp retry_category(category, state, progress) do
+    {contestants, state} =
+      Enum.map_reduce(category.contestants, state, &retry_nominee(&1, &2, progress))
+
+    {%{category | contestants: contestants}, state}
+  end
+
+  defp retry_nominee(%{pending_searches: []} = nominee, state, _progress), do: {nominee, state}
+
+  defp retry_nominee(nominee, state, progress) do
+    {music, note, error, pending, state} =
+      run_searches(nominee.pending_searches, state, fn phase, count ->
+        progress.(phase, count, nominee.contestant.name)
+      end)
+
+    {%{nominee | music: music, music_note: note, error: error, pending_searches: pending}, state}
   end
 
   def skipped_count(preview) do
@@ -228,11 +230,7 @@ defmodule AwardsVoter.Context.ShowEnrichment do
         []
       end
 
-    contestants =
-      case scope do
-        {:contestant, _, id} -> Enum.filter(category.contestants, &(&1.id == id))
-        _ -> category.contestants
-      end
+    contestants = scoped_contestants(category, scope)
 
     {results, state} =
       Enum.map_reduce(contestants, state, fn contestant, state ->
@@ -283,20 +281,7 @@ defmodule AwardsVoter.Context.ShowEnrichment do
       music_searches(nominee, category, source.family, title, artist, credit_artist)
 
     {music, music_note, error, pending_searches, state} =
-      case searches do
-        [] ->
-          note =
-            if source.family == "Grammy" and String.starts_with?(nominee.name, "\"") and
-                 is_nil(artist) and is_nil(credit_artist),
-               do:
-                 "Apple search skipped: no unambiguous performer was found in the name or credits.",
-               else: "Apple search is not available for this nominee."
-
-          {[], note, nil, [], state}
-
-        searches ->
-          run_searches(searches, state)
-      end
+      nominee_music(searches, source.family, nominee.name, artist, credit_artist, state)
 
     {%{
        contestant: contestant,
@@ -308,54 +293,74 @@ defmodule AwardsVoter.Context.ShowEnrichment do
      }, state}
   end
 
-  defp music_searches(nominee, category, "Grammy" = family, title, artist, credit_artist) do
-    cond do
-      String.contains?(String.downcase(category), "producer") or
-          String.contains?(String.downcase(category), "songwriter of the year") ->
-        case example_work(Map.get(nominee, :description)) do
-          {work, performer, kind} -> [{work, performer, kind, :example}]
-          nil -> []
-        end
+  defp nominee_music([], family, name, artist, credit_artist, state) do
+    note =
+      if family == "Grammy" and String.starts_with?(name, "\"") and
+           is_nil(artist) and is_nil(credit_artist),
+         do: "Apple search skipped: no unambiguous performer was found in the name or credits.",
+         else: "Apple search is not available for this nominee."
 
-      String.contains?(String.downcase(category), "artist") and is_nil(artist) and
+    {[], note, nil, [], state}
+  end
+
+  defp nominee_music(searches, _family, _name, _artist, _credit_artist, state),
+    do: run_searches(searches, state)
+
+  defp music_searches(nominee, category, "Grammy" = family, title, artist, credit_artist) do
+    category_name = String.downcase(category)
+
+    cond do
+      String.contains?(category_name, ["producer", "songwriter of the year"]) ->
+        example_searches(Map.get(nominee, :description))
+
+      String.contains?(category_name, "artist") and is_nil(artist) and
           not String.starts_with?(nominee.name, "\"") ->
         [{nominee.name, nil, :artist, :artist}]
 
       true ->
-        case music_kind(nominee.name, category, family, title, artist || credit_artist) do
-          nil ->
-            []
-
-          kind ->
-            [{artist, :name}, {credit_artist, :credits}]
-            |> Enum.reject(fn {name, _} -> is_nil(name) end)
-            |> Enum.uniq_by(fn {name, _} -> String.downcase(name) end)
-            |> Enum.map(fn {name, origin} -> {title, name, kind, origin} end)
-        end
+        kind = music_kind(nominee.name, category, family, title, artist || credit_artist)
+        work_searches(kind, title, artist, credit_artist)
     end
   end
 
   defp music_searches(_, _, _, _, _, _), do: []
 
+  defp example_searches(credits) do
+    case example_work(credits) do
+      {work, performer, kind} -> [{work, performer, kind, :example}]
+      nil -> []
+    end
+  end
+
+  defp work_searches(nil, _title, _artist, _credit_artist), do: []
+
+  defp work_searches(kind, title, artist, credit_artist) do
+    [{artist, :name}, {credit_artist, :credits}]
+    |> Enum.reject(fn {name, _} -> is_nil(name) end)
+    |> Enum.uniq_by(fn {name, _} -> String.downcase(name) end)
+    |> Enum.map(fn {name, origin} -> {title, name, kind, origin} end)
+  end
+
   defp example_work(credits) when is_binary(credits) do
     credits
     |> String.split("\n")
-    |> Enum.find_value(fn line ->
-      case Regex.run(~r/^\s*(.+?)\s+\(([^()]+)\)\s+\((album|single|track)\)\s*$/iu, line) do
-        [_, title, artist, type] ->
-          title = title |> String.trim() |> String.trim("\"")
-          artist = String.trim(artist)
-
-          if title != "" and artist != "",
-            do: {title, artist, if(String.downcase(type) == "album", do: :album, else: :song)}
-
-        _ ->
-          nil
-      end
-    end)
+    |> Enum.find_value(&parse_example_work/1)
   end
 
   defp example_work(_), do: nil
+
+  defp parse_example_work(line) do
+    case Regex.run(~r/^\s*(.+?)\s+\(([^()]+)\)\s+\((album|single|track)\)\s*$/iu, line) do
+      [_, title, artist, type] ->
+        title = title |> String.trim() |> String.trim("\"")
+        artist = String.trim(artist)
+        kind = if String.downcase(type) == "album", do: :album, else: :song
+        if title != "" and artist != "", do: {title, artist, kind}
+
+      _ ->
+        nil
+    end
+  end
 
   defp run_searches(searches, state, progress \\ fn _, _ -> :ok end)
 
@@ -416,17 +421,7 @@ defmodule AwardsVoter.Context.ShowEnrichment do
         run_searches(rest, state, progress)
 
       {:ok, candidates} ->
-        note =
-          case origin do
-            :credits ->
-              "Searched using performer from Wikipedia credits: #{artist}. Verify the match."
-
-            :example ->
-              "Example credited work: #{title} — #{artist}. Verify the match."
-
-            _ ->
-              nil
-          end
+        note = search_note(origin, title, artist)
 
         candidates =
           if origin == :example,
@@ -446,6 +441,14 @@ defmodule AwardsVoter.Context.ShowEnrichment do
         {[], nil, message, [], state}
     end
   end
+
+  defp search_note(:credits, _title, artist),
+    do: "Searched using performer from Wikipedia credits: #{artist}. Verify the match."
+
+  defp search_note(:example, title, artist),
+    do: "Example credited work: #{title} — #{artist}. Verify the match."
+
+  defp search_note(_, _, _), do: nil
 
   defp split_nominee(name) do
     case String.split(name, " – ", parts: 2) do
@@ -500,27 +503,7 @@ defmodule AwardsVoter.Context.ShowEnrichment do
   def save(original, preview, selections, descriptions)
       when is_map(selections) and is_map(descriptions) do
     with {:ok, updated} <- apply_selections(original, preview, selections, descriptions) do
-      Repo.transaction(fn ->
-        record =
-          Repo.one(from show in ShowTable, where: show.id == ^original.id, lock: "FOR UPDATE")
-
-        cond do
-          is_nil(record) ->
-            Repo.rollback(:missing)
-
-          record.data != original ->
-            Repo.rollback(:stale)
-
-          true ->
-            case record
-                 |> change()
-                 |> put_embed(:data, Show.changeset(record.data, Show.to_map(updated)))
-                 |> Repo.update() do
-              {:ok, saved} -> saved
-              {:error, _changeset} -> Repo.rollback(:invalid)
-            end
-        end
-      end)
+      Repo.transaction(fn -> save_locked(original, updated) end)
       |> case do
         {:ok, _} ->
           {:ok, updated}
@@ -541,6 +524,27 @@ defmodule AwardsVoter.Context.ShowEnrichment do
 
   def save(_, _, _, _), do: {:error, "Invalid selections; nothing was saved."}
 
+  defp save_locked(original, updated) do
+    record =
+      Repo.one(from show in ShowTable, where: show.id == ^original.id, lock: "FOR UPDATE")
+
+    cond do
+      is_nil(record) -> Repo.rollback(:missing)
+      record.data != original -> Repo.rollback(:stale)
+      true -> update_record(record, updated)
+    end
+  end
+
+  defp update_record(record, updated) do
+    case record
+         |> change()
+         |> put_embed(:data, Show.changeset(record.data, Show.to_map(updated)))
+         |> Repo.update() do
+      {:ok, saved} -> saved
+      {:error, _changeset} -> Repo.rollback(:invalid)
+    end
+  end
+
   defp apply_selections(show, preview, selections, descriptions) do
     available =
       Enum.flat_map(preview.categories, fn result ->
@@ -553,9 +557,10 @@ defmodule AwardsVoter.Context.ShowEnrichment do
         Enum.filter(available, &(&1.key == key and &1.choice == value))
       end)
 
-    cond do
-      map_size(selections) == 0 -> {:error, "Select at least one suggestion to save."}
-      true -> apply_valid_selections(show, selected, selections)
+    if map_size(selections) == 0 do
+      {:error, "Select at least one suggestion to save."}
+    else
+      apply_valid_selections(show, selected, selections)
     end
   end
 
@@ -564,15 +569,14 @@ defmodule AwardsVoter.Context.ShowEnrichment do
       {:error, "Invalid selection or description; nothing was saved."}
     else
       categories =
-        Enum.map(show.categories, fn category ->
-          Enum.reduce(selected, category, fn suggestion, current ->
-            apply_suggestion(current, suggestion)
-          end)
-        end)
+        Enum.map(show.categories, &apply_category_suggestions(&1, selected))
 
       {:ok, %{show | categories: categories}}
     end
   end
+
+  defp apply_category_suggestions(category, selected),
+    do: Enum.reduce(selected, category, &apply_suggestion(&2, &1))
 
   defp category_choices(result, descriptions) do
     key = "category:#{result.category.id}:description"
