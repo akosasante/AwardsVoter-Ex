@@ -73,12 +73,14 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
           <%= if Map.get(@preview.source, :type) == :trailer do %>
             <p>Source: YouTube. Search results may not be official trailers or match the nominee; review each video before selecting it.</p>
             <p class="mt-2">Up to 10 new YouTube searches per fetch. Successful results are cached for up to 24 hours or until the server restarts.</p>
+            <p class="mt-2" role="status">This fetch: {@preview.trailer_state.cache_hits} cache hits, {@preview.trailer_state.requests} new YouTube searches.</p>
             <%= if @preview.trailer_state.skipped > 0 do %>
               <p role="status" class="mt-2">{@preview.trailer_state.skipped} searches skipped. Fetch again or choose a smaller scope to continue; fetching again discards this review.</p>
             <% end %>
           <% else %>
           <p>Source: <a href={@preview.source.url} target="_blank" rel="noopener noreferrer" class="text-blue-700 border-b border-blue-700">Wikipedia</a>. Apple results are candidates; verify the title, artist and album before selecting.</p>
           <p class="mt-2">This app performs up to 10 new Apple searches per fetch or retry. Successful searches, including empty results, are cached for up to 24 hours or until the server restarts. Images, chart achievements and AI summaries are not available yet.</p>
+          <p class="mt-2" role="status">Latest fetch or retry: {@preview.music_state.cache_hits} cache hits, {@preview.music_state.requests} new Apple searches. Wikipedia is fetched again each time you fetch details.</p>
           <%= if @preview.music_state.provider_message do %>
             <p role="alert" class="mt-2 text-red-700">{@preview.music_state.provider_message}</p>
           <% end %>
@@ -173,7 +175,7 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
           <div class="flex flex-wrap gap-3">
             <button type="submit" class="bg-yellow-500 rounded px-4 py-2 font-bold">Save approved changes</button>
             <%= if ShowEnrichment.skipped_count(@preview) > 0 do %>
-              <button type="submit" name="action" value="retry_skipped" class="border border-gray-500 rounded px-4 py-2 font-semibold">Retry skipped Apple searches ({ShowEnrichment.skipped_count(@preview)})</button>
+              <button type="submit" name="action" value="retry_skipped" disabled={@loading} phx-disable-with="Starting retry…" class={["border border-gray-500 rounded px-4 py-2 font-semibold", @loading && "opacity-50 cursor-not-allowed"]}>Retry skipped Apple searches ({ShowEnrichment.skipped_count(@preview)})</button>
             <% end %>
           </div>
           </fieldset>

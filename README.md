@@ -91,7 +91,9 @@ selecting it.
 The app limits new Apple searches to ten per fetch or retry and paces them;
 successful results, including empty results, are cached in server memory for
 up to 24 hours. The cache is shared across reviews, bounded to 1,000 entries,
-and cleared on restart; errors and throttling are never cached. Use
+and cleared on restart; errors and throttling are never cached. The review
+shows cache hits and new searches for the latest fetch or retry.
+Wikipedia is fetched and parsed again on each details fetch. Use
 **Retry skipped Apple searches** to continue within the same review without
 repeating completed searches. Apple may separately throttle requests. When it
 provides a Retry-After header, the review shows and observes that delay for

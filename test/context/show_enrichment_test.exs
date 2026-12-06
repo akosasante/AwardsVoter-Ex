@@ -205,6 +205,7 @@ defmodule AwardsVoter.Context.ShowEnrichmentTest do
     assert_received {:trailer_search, "Game 1", :game}
 
     assert {:ok, again} = ShowEnrichment.fetch(show, [], "game-trailers", :show)
+    assert again.trailer_state.cache_hits == 10
     assert again.trailer_state.requests == 1
     assert again.trailer_state.skipped == 0
     assert_received {:trailer_search, "Game 11", :game}
@@ -277,6 +278,7 @@ defmodule AwardsVoter.Context.ShowEnrichmentTest do
     end
 
     assert {:ok, second} = ShowEnrichment.fetch(show, [], "grammys-2027", :show)
+    assert second.music_state.cache_hits == 10
     assert second.music_state.requests == 1
     assert_received {:apple_request, "Song 2", "Artist", :song}
     refute_received {:apple_request, "Song 1", "Artist", :song}

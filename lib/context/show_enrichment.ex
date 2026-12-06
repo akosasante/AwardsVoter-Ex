@@ -43,7 +43,9 @@ defmodule AwardsVoter.Context.ShowEnrichment do
       {results, state} =
         categories
         |> Enum.with_index(1)
-        |> Enum.map_reduce(%{requests: 0, error: nil, skipped: 0}, fn {category, index}, state ->
+        |> Enum.map_reduce(%{requests: 0, cache_hits: 0, error: nil, skipped: 0}, fn {category,
+                                                                                      index},
+                                                                                     state ->
           progress.(index, total)
 
           trailer_category(category, scope, source.medium, state)
@@ -115,7 +117,7 @@ defmodule AwardsVoter.Context.ShowEnrichment do
 
     case MusicSearchCache.get(key) do
       {:ok, candidates} ->
-        {candidates, nil, state}
+        {candidates, nil, %{state | cache_hits: state.cache_hits + 1}}
 
       :miss when not is_nil(state.error) ->
         {[], "YouTube search skipped after an earlier error.",
@@ -140,7 +142,14 @@ defmodule AwardsVoter.Context.ShowEnrichment do
   end
 
   def retry_skipped(preview, progress \\ fn _, _, _ -> :ok end) do
-    state = %{preview.music_state | requests: 0, stopped: false, provider_message: nil}
+    state = %{
+      preview.music_state
+      | requests: 0,
+        cache_hits: 0,
+        stopped: false,
+        provider_message: nil
+    }
+
     remaining = cooldown_remaining(state)
 
     if remaining > 0 do
@@ -180,6 +189,7 @@ defmodule AwardsVoter.Context.ShowEnrichment do
   defp initial_state,
     do: %{
       requests: 0,
+      cache_hits: 0,
       last_request: nil,
       blocked_until: nil,
       stopped: false,
@@ -372,6 +382,7 @@ defmodule AwardsVoter.Context.ShowEnrichment do
 
     case MusicSearchCache.get(key) do
       {:ok, candidates} ->
+        state = %{state | cache_hits: state.cache_hits + 1}
         search_result({:ok, candidates}, rest, searches, origin, title, artist, state, progress)
 
       :miss ->

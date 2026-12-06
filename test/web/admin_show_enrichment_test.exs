@@ -193,13 +193,24 @@ defmodule AwardsVoter.Web.AdminShowEnrichmentTest do
     {:ok, view, _} = live(conn, "/admin/shows/#{show.id}/details")
     render_submit(view, "fetch", %{"source" => "grammys-2027", "scope" => "show"})
     assert render_async(view) =~ "Retry skipped Apple searches (2)"
+    assert render(view) =~ "Latest fetch or retry: 0 cache hits, 10 new Apple searches."
+    assert has_element?(view, "button[name=action]:not([disabled])")
 
     view |> form("#details-review") |> put_submitter("button[name=action]") |> render_submit()
     assert_receive {:search_started, task}
+    assert has_element?(view, "fieldset[disabled] button[name=action][disabled]")
     assert render(view) =~ "Retrying Apple searches: 0 completed"
     assert render(view) =~ "Searching: &quot;Song 10&quot;"
+
+    assert render_submit(view, "save", %{"action" => "retry_skipped"}) =~
+             "Wait for the current fetch to finish."
+
+    refute_receive {:search_started, _}
     send(task, :continue)
-    render_async(view)
+    assert render_async(view) =~ "Latest fetch or retry: 0 cache hits, 2 new Apple searches."
+
+    render_submit(view, "fetch", %{"source" => "grammys-2027", "scope" => "show"})
+    assert render_async(view) =~ "Latest fetch or retry: 12 cache hits, 0 new Apple searches."
   end
 
   test "retrying skipped searches keeps selected choices and edited descriptions", %{
