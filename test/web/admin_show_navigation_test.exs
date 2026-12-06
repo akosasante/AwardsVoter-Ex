@@ -81,6 +81,41 @@ defmodule AwardsVoter.Web.AdminShowNavigationTest do
     assert render(view) =~ "winner: First nominee"
   end
 
+  test "show overview links its description and displays read-only voting states", %{
+    conn: conn,
+    show: show
+  } do
+    for enabled <- [false, true] do
+      updated_show = %{
+        show
+        | voting_enabled?: enabled,
+          description:
+            "Source: https://en.wikipedia.org/wiki/Test_(award). <script>unsafe</script>"
+      }
+
+      :ok = ShowTable.save([{show.id, updated_show}])
+      {:ok, view, html} = live(conn, "/admin/shows/#{show.id}")
+
+      assert has_element?(
+               view,
+               "#admin-show-overview #show-voting-status",
+               if(enabled, do: "Voting: Enabled", else: "Voting: Disabled")
+             )
+
+      refute has_element?(view, "#show-voting-status[phx-click]")
+      refute has_element?(view, "#admin-show-overview details")
+
+      assert has_element?(
+               view,
+               ~s|#admin-show-overview a[href="https://en.wikipedia.org/wiki/Test_(award)"][target="_blank"][rel="noopener noreferrer"]|
+             )
+
+      assert html =~ "&lt;script&gt;unsafe&lt;/script&gt;"
+      assert has_element?(view, ~s(a[href="/admin/shows/#{show.id}/edit"]), "Edit Show")
+      assert ShowTable.get(show.id) == updated_show
+    end
+  end
+
   test "discarding nominee edits closes the editor without changing applied show data", %{
     conn: conn,
     show: show

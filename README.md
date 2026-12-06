@@ -70,7 +70,9 @@ the current review. Google imposes its own daily quota. Set the key as a
 Gigalixir environment variable for production; do not commit or share it.
 
 On a show's admin page, search categories and expand a category to see its
-nominees and winner controls. In **Edit Show**, select a category and nominee
+nominees and winner controls. The overview shows a read-only **Voting: Enabled**
+or **Voting: Disabled** badge; change that setting in **Edit Show**. Description
+and attribution URLs are clickable. In **Edit Show**, select a category and nominee
 to edit; apply each form's changes, then use **Save show** to persist them.
 Switching sections or leaving with unapplied changes prompts for confirmation.
 

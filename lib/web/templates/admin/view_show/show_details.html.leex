@@ -1,15 +1,22 @@
 <section id="admin-show-details" phx-hook="CategorySearch" class="p-4 sm:px-10 max-w-4xl mx-auto text-left" style="overflow-wrap: anywhere;">
   <%= link("Back to All Shows", to: "/admin/shows", class: "text-blue-700 border-b border-blue-700 font-semibold") %>
-  <div class="bg-gray-100 p-4 rounded-lg my-4">
-    <h1 class="text-2xl font-bold mb-4"><%= @show.name %></h1>
-    <div class="flex flex-wrap gap-3 mb-4">
-      <%= link("Edit Show", to: Routes.live_path(@socket, AwardsVoter.Web.AdminShowEdit, @show.id), class: "button bg-green-500 rounded px-4 py-2", style: "color: black; font-weight: bold;") %>
-      <a href="/admin/shows/<%= @show.id %>/details" class="button bg-yellow-500 rounded px-4 py-2 font-bold" style="color: black;">Fetch details</a>
-      <%= link("Delete", to: Routes.admin_path(@socket, :delete_show, @show), method: :delete, data: [confirm: "Are you sure?"], class: "button bg-red-500 rounded px-4 py-2", style: "color: black; font-weight: bold;") %>
+  <div id="admin-show-overview" class="bg-white border border-gray-300 rounded-lg shadow-sm p-5 sm:p-6 my-4">
+    <h1 class="text-2xl font-bold"><%= @show.name %></h1>
+    <div class="flex flex-wrap items-center gap-3 mt-3">
+      <%= if @show.air_datetime do %><p class="text-sm text-gray-700">Airs on: <%= format_datetime_string(@show.air_datetime) %></p><% end %>
+      <span id="show-voting-status" class="inline-flex items-center rounded-full px-3 py-1 text-sm font-semibold <%= if @show.voting_enabled?, do: "bg-green-100 text-green-800", else: "bg-gray-100 text-gray-700" %>">
+        Voting: <%= if @show.voting_enabled?, do: "Enabled", else: "Disabled" %>
+      </span>
     </div>
-    <%= if @show.air_datetime do %><p>Airs on: <%= format_datetime_string(@show.air_datetime) %></p><% end %>
-    <p>Voting Enabled?: <%= @show.voting_enabled? %></p>
-    <%= if @show.description do %><p><%= @show.description %></p><% end %>
+    <p class="text-sm text-gray-600 mt-2">Change voting settings in Edit Show.</p>
+    <%= if @show.description do %><p class="text-sm text-gray-700 mt-4 whitespace-pre-line break-words"><%= linkify_description(@show.description) %></p><% end %>
+    <div class="flex flex-wrap gap-3 mt-5 pt-4 border-t border-gray-200">
+      <%= link("Edit Show", to: Routes.live_path(@socket, AwardsVoter.Web.AdminShowEdit, @show.id), class: "button bg-green-500 hover:bg-green-400 rounded px-4 py-2", style: "color: black; font-weight: bold;") %>
+      <a href="/admin/shows/<%= @show.id %>/details" class="button bg-yellow-500 hover:bg-yellow-400 rounded px-4 py-2 font-bold" style="color: black;">Fetch details</a>
+      <%= link("Delete", to: Routes.admin_path(@socket, :delete_show, @show), method: :delete, data: [confirm: "Are you sure?"], class: "button bg-red-500 hover:bg-red-400 rounded px-4 py-2", style: "color: black; font-weight: bold;") %>
+    </div>
+  </div>
+  <div>
     <%= if @show.categories do %>
       <h2 class="text-xl font-bold mt-6 mb-3">Categories (<%= length(@show.categories) %>)</h2>
       <label for="show-category-search" class="block font-semibold mb-1">Find a category</label>
