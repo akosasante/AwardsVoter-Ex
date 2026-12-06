@@ -2,6 +2,18 @@ defmodule AwardsVoter.Web.AdminView do
   use AwardsVoter.Web, :admin_view
 
   alias AwardsVoter.Context.Admin
+  alias AwardsVoter.Context.MusicSearch
+  alias AwardsVoter.Context.Models.Contestant
+
+  def music_link(contestant) do
+    case MusicSearch.listening_link(contestant.music_url, contestant.music_label) do
+      {:ok, link} -> link
+      {:error, _} -> nil
+    end
+  end
+
+  def music_player(contestant), do: MusicSearch.player(contestant)
+  def wikipedia_link(contestant), do: Contestant.wikipedia_link(contestant)
 
   def render_view_page(page_name, assigns), do: render("view_show/#{page_name}", assigns)
   def render_edit_page(page_name, assigns), do: render("edit_show/#{page_name}", assigns)

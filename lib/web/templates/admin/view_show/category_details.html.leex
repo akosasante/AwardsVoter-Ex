@@ -1,19 +1,13 @@
-<div class="flex flex-col p-4 my-2">
-  <h3 id="<%= trim_for_id(@category.name) %>"><%= @category.name %></h3>
-  <div class="flex flex-row flex-wrap">
-    <%= for contestant <- @category.contestants do %>
-    <div class="bg-yellow-200 border-2 rounded mx-2 my-1 p-2 <%= if winner?(@category, contestant), do: "bg-green-200 font-bold text-gray-900" %>">
-      <a href="#<%= trim_for_id(contestant.name) %>"><%= contestant.name %></a>
-    </div>
+<details data-category-name="<%= @category.name %>" id="<%= trim_for_id(@category.name) %>" class="bg-white border border-gray-300 rounded-lg mb-3">
+  <summary class="cursor-pointer p-4 font-bold text-lg">
+    <%= @category.name %>
+    <span class="text-sm font-normal text-gray-600">(<%= length(@category.contestants) %> nominees<%= if @category.winner, do: " · winner: #{@category.winner.name}" %>)</span>
+  </summary>
+  <div class="border-t border-gray-200 p-4">
+    <a href="/admin/shows/<%= @show_id %>/details?<%= URI.encode_query(%{category: @category.id}) %>" class="text-blue-700 border-b border-blue-700 font-semibold">Fetch category details</a>
+    <%= if @category.description do %><p class="mb-3"><%= @category.description %></p><% end %>
+    <%= for {contestant, index} <- Enum.with_index(@category.contestants) do %>
+      <%= Phoenix.Component.live_component(%{module: AwardsVoter.Web.AdminContestantDetails, id: "#{@id}-contestant-#{index}", contestant: contestant, category: @category, show_id: @show_id}) %>
     <% end %>
   </div>
-  <%= if @category.description do %><p><%= @category.description %></p><% end %>
-  <%= if @category.contestants do %>
-  <details>
-    <summary class="cursor-pointer">Contestants</summary>
-    <%= for {contestant, index} <- Enum.with_index(@category.contestants) do %>
-      <%= Phoenix.Component.live_component(%{module: AwardsVoter.Web.AdminContestantDetails, id: "#{@id}-contestant-#{index}", contestant: contestant, category: @category}) %>
-    <% end %>
-  </details>
-  <% end %>
-</div>
+</details>

@@ -2,7 +2,7 @@ defmodule AwardsVoter.Web.AdminShowDetails do
   use AwardsVoter.Web, :live_view
   on_mount AwardsVoter.Web.AdminAuth
 
-  alias AwardsVoter.Context.Admin
+  alias AwardsVoter.Context.{Admin, MusicSearch}
   alias AwardsVoter.Context.Models.Show
 
   def render(assigns) do
@@ -20,6 +20,21 @@ defmodule AwardsVoter.Web.AdminShowDetails do
       |> assign_new(:show_modal, fn -> false end)
 
     {:ok, socket}
+  end
+
+  def handle_event(
+        "show_modal",
+        %{"show_modal_type" => "music", "show_modal_content" => value},
+        socket
+      ) do
+    case MusicSearch.player_url(value) do
+      {:ok, url} ->
+        {:noreply,
+         assign(socket, show_modal: true, show_modal_type: "music", show_modal_content: url)}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "This music player URL is invalid.")}
+    end
   end
 
   def handle_event(
@@ -50,7 +65,11 @@ defmodule AwardsVoter.Web.AdminShowDetails do
       Admin.set_category_winner(show, category_name, contestant_name)
       |> Admin.save_show()
 
-    AwardsVoter.Web.Endpoint.broadcast_from!(self(), "show:#{show.id}", "winner_updated", %{category: category_name, contestant: contestant_name})
+    AwardsVoter.Web.Endpoint.broadcast_from!(self(), "show:#{show.id}", "winner_updated", %{
+      category: category_name,
+      contestant: contestant_name
+    })
+
     updated_show = Admin.get_show_by_id(show.id)
     socket = assign(socket, :show, updated_show)
     {:noreply, socket}

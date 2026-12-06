@@ -14,6 +14,7 @@ defmodule AwardsVoter.Context.Models.Show do
   @type t :: %__MODULE__{
           id: String.t() | nil,
           name: String.t() | nil,
+          family: String.t() | nil,
           description: String.t() | nil,
           air_datetime: String.t() | nil,
           categories: list(Category.t()),
@@ -23,6 +24,7 @@ defmodule AwardsVoter.Context.Models.Show do
 
   embedded_schema do
     field :name, :string
+    field :family, :string
     field :description, :string
     field :air_datetime, :string
     field :voting_enabled?, :boolean, default: false
@@ -35,6 +37,7 @@ defmodule AwardsVoter.Context.Models.Show do
     |> cast(attrs, [
       :id,
       :name,
+      :family,
       :description,
       :air_datetime,
       :voting_enabled?

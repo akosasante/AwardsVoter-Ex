@@ -1,0 +1,346 @@
+defmodule AwardsVoter.Web.AdminShowEnrichment do
+  use AwardsVoter.Web, :live_view
+  on_mount AwardsVoter.Web.AdminAuth
+
+  alias AwardsVoter.Context.{Admin, MusicSearch, NominationImport, ShowEnrichment}
+  alias AwardsVoter.Context.Models.Show
+
+  def mount(%{"id" => id} = params, _session, socket) do
+    case Admin.get_show_by_id(id) do
+      %Show{} = show ->
+        sources = Map.merge(NominationImport.sources(), ShowEnrichment.trailer_sources())
+
+        source_key =
+          Enum.find_value(sources, "", fn {key, source} ->
+            if source.name == show.name, do: key
+          end)
+
+        {:ok,
+         assign(socket,
+           show: show,
+           sources: sources,
+           source_key: source_key,
+           scope: scope(params),
+           preview: nil,
+           review_selections: nil,
+           review_descriptions: %{},
+           progress: nil,
+           loading: false,
+           error: nil
+         )}
+
+      _ ->
+        {:ok, socket |> put_flash(:error, "Show not found.") |> redirect(to: "/admin/shows")}
+    end
+  end
+
+  def render(assigns) do
+    ~H"""
+    <section id="enrichment-page" phx-hook="EnrichmentFetchGuard" data-fetching={to_string(@loading)} class="py-4 px-4 sm:px-10 max-w-4xl mx-auto text-left" style="overflow-wrap: anywhere;">
+      <a href={"/admin/shows/#{@show.id}"} data-confirm={if @preview && !@loading, do: "Leave without saving the review?"} class="text-blue-700 border-b border-blue-700 font-semibold">Back to show</a>
+      <h1 class="text-2xl font-bold mt-4 mb-3">Fetch details: {@show.name}</h1>
+      <p class="mb-4">Review suggestions before saving. Existing values are not replaced unless you select a replacement.</p>
+      <form phx-submit="fetch" class="bg-white border border-gray-300 rounded-lg p-4">
+        <label for="enrichment-source" class="block font-semibold mb-1">Nomination source</label>
+        <select id="enrichment-source" name="source" required class="w-full rounded">
+          <option value="">Choose a source</option>
+          <%= for {key, source} <- Enum.sort_by(@sources, fn {_, source} -> source.name end) do %>
+            <option value={key} selected={key == @source_key}>{source.name}</option>
+          <% end %>
+        </select>
+        <label for="enrichment-scope" class="block font-semibold mt-4 mb-1">Fetch scope</label>
+        <select id="enrichment-scope" name="scope" class="w-full rounded">
+          <option value="show" selected={@scope == :show}>Entire show</option>
+          <%= for category <- @show.categories do %>
+            <option value={"category:#{category.id}"} selected={@scope == {:category, category.id}}>{category.name}</option>
+            <%= for contestant <- category.contestants do %>
+              <option value={"contestant:#{category.id}:#{contestant.id}"} selected={@scope == {:contestant, category.id, contestant.id}}>
+                {category.name} — {contestant.name}
+              </option>
+            <% end %>
+          <% end %>
+        </select>
+        <button type="submit" disabled={@loading} data-confirm={if @preview, do: "Fetch again and discard this review?"} class="bg-yellow-500 rounded px-4 py-2 font-bold mt-4">Fetch details</button>
+      </form>
+      <%= if @loading && !@preview do %>
+        <p role="status" class="mt-4">Fetching details<%= if match?({:category, _, _}, @progress), do: " (category #{elem(@progress, 1)} of #{elem(@progress, 2)})" %>… Keep this page open until the fetch finishes.</p>
+      <% end %>
+      <%= if @error do %><p role="alert" class="mt-4 text-red-700 font-semibold">{@error}</p><% end %>
+      <%= if @preview do %>
+        <div class="mt-6">
+          <h2 class="text-xl font-bold">Review suggestions</h2>
+          <%= if Map.get(@preview.source, :type) == :trailer do %>
+            <p>Source: YouTube. Search results may not be official trailers or match the nominee; review each video before selecting it.</p>
+            <p class="mt-2">Up to 10 new YouTube searches per fetch. Successful results are cached for up to 24 hours or until the server restarts.</p>
+            <%= if @preview.trailer_state.skipped > 0 do %>
+              <p role="status" class="mt-2">{@preview.trailer_state.skipped} searches skipped. Fetch again or choose a smaller scope to continue; fetching again discards this review.</p>
+            <% end %>
+          <% else %>
+          <p>Source: <a href={@preview.source.url} target="_blank" rel="noopener noreferrer" class="text-blue-700 border-b border-blue-700">Wikipedia</a>. Apple results are candidates; verify the title, artist and album before selecting.</p>
+          <p class="mt-2">This app performs up to 10 new Apple searches per fetch or retry. Successful searches, including empty results, are cached for up to 24 hours or until the server restarts. Images, chart achievements and AI summaries are not available yet.</p>
+          <%= if @preview.music_state.provider_message do %>
+            <p role="alert" class="mt-2 text-red-700">{@preview.music_state.provider_message}</p>
+          <% end %>
+          <% end %>
+        </div>
+        <form id="details-review" phx-submit="save" phx-hook="CategorySearch" class="mt-4">
+          <fieldset disabled={@loading}>
+          <label for="review-category-search" class="block font-semibold mb-1">Search categories</label>
+          <input id="review-category-search" type="search" data-category-search class="w-full rounded mb-4" placeholder="Search category names" />
+          <%= for result <- @preview.categories do %>
+            <details id={"review-category-#{result.category.id}"} data-category-name={result.category.name} class="bg-white border border-gray-300 rounded-lg mb-3" open={length(@preview.categories) == 1}>
+              <summary class="cursor-pointer font-bold text-lg p-4">{result.category.name}</summary>
+              <div class="border-t border-gray-200 p-4">
+                <%= if Map.get(@preview.source, :type) != :trailer do %>
+                <%= if result.source_missing do %><p class="text-red-700">This category was not uniquely matched on the source page.</p><% end %>
+                <h3 class="font-bold mt-3">Category description</h3>
+                <p class="text-sm">Current: {display(result.category.description)}</p>
+                <%= if result.descriptions == [] do %>
+                  <p class="text-sm">No matching previous description found.</p>
+                <% else %>
+                  <%= for {description, index} <- Enum.with_index(result.descriptions) do %>
+                    <div class="border border-gray-200 rounded p-3 mt-2">
+                      <label class="font-semibold">
+                        <input type="radio" name={"selection[category:#{result.category.id}:description]"} value={index} checked={selected?(@review_selections, "category:#{result.category.id}:description", to_string(index), blank?(result.category.description) and length(result.descriptions) == 1)} />
+                        Use description from {description.source}
+                      </label>
+                      <textarea name={"descriptions[#{result.category.id}:#{index}]"} rows="3" maxlength="2000" class="w-full rounded mt-2">{Map.get(@review_descriptions, "#{result.category.id}:#{index}", description.value)}</textarea>
+                    </div>
+                  <% end %>
+                  <label class="block mt-2"><input type="radio" name={"selection[category:#{result.category.id}:description]"} value="" checked={selected?(@review_selections, "category:#{result.category.id}:description", "", not (blank?(result.category.description) and length(result.descriptions) == 1))} /> Keep current description</label>
+                <% end %>
+                <% end %>
+                <%= for nominee <- result.contestants do %>
+                  <div id={"review-nominee-#{result.category.id}-#{nominee.contestant.id}"} class="border-t border-gray-200 mt-4 pt-4">
+                    <h3 class="font-bold">{nominee.contestant.name}</h3>
+                    <%= if nominee.error do %><p class="text-red-700 text-sm">{nominee.error}</p><% end %>
+                    <%= if Map.get(@preview.source, :type) == :trailer do %>
+                      <p class="text-sm mt-3">Current YouTube URL: {display(nominee.contestant.youtube_url)}</p>
+                      <%= for {candidate, index} <- Enum.with_index(nominee.trailers) do %>
+                        <label class="block mt-2">
+                          <input type="radio" name={"selection[contestant:#{nominee.contestant.id}:youtube_url]"} value={index} checked={selected_music?(@review_selections, "contestant:#{nominee.contestant.id}:youtube_url", to_string(index), false)} />
+                          {candidate.title} — {candidate.channel}
+                          <a href={candidate.url} target="_blank" rel="noopener noreferrer" class="text-blue-700 border-b border-blue-700">Open YouTube</a>
+                        </label>
+                      <% end %>
+                      <%= if nominee.trailers == [] and is_nil(nominee.error) do %><p class="text-sm">No embeddable YouTube videos found.</p><% end %>
+                      <%= if nominee.trailers != [] do %>
+                        <label class="block mt-2"><input type="radio" name={"selection[contestant:#{nominee.contestant.id}:youtube_url]"} value="" checked={selected_music?(@review_selections, "contestant:#{nominee.contestant.id}:youtube_url", "", true)} /> Keep current YouTube URL</label>
+                      <% end %>
+                    <% else %>
+                    <p class="text-sm mt-2">Current Wikipedia: {display(nominee.contestant.wiki_url)}</p>
+                    <%= if nominee.wiki_url do %>
+                      <label class="block mt-1">
+                        <input type="checkbox" name={"selection[contestant:#{nominee.contestant.id}:wiki_url]"} value="0" checked={selected?(@review_selections, "contestant:#{nominee.contestant.id}:wiki_url", "0", blank?(nominee.contestant.wiki_url))} />
+                        Use <a href={nominee.wiki_url} target="_blank" rel="noopener noreferrer" class="text-blue-700 border-b border-blue-700">Wikipedia link</a>
+                      </label>
+                    <% else %>
+                      <p class="text-sm">No unambiguous Wikipedia link found.</p>
+                    <% end %>
+                    <p class="text-sm mt-3">Current music link: {display(nominee.contestant.music_url)}</p>
+                    <%= if nominee.music_note do %><p class="text-sm">{nominee.music_note}</p><% end %>
+                    <%= for {candidate, index} <- Enum.with_index(nominee.music) do %>
+                      <label class="block mt-2">
+                        <input type="radio" name={"selection[contestant:#{nominee.contestant.id}:music_url]"} value={index} checked={selected_music?(@review_selections, "contestant:#{nominee.contestant.id}:music_url", to_string(index), false)} />
+                        <%= if Map.get(candidate, :kind) == :artist do %>
+                          Artist: {candidate.artist}
+                        <% else %>
+                          {candidate.title} — {candidate.artist}<%= if candidate.album, do: " (#{candidate.album})" %>
+                        <% end %>
+                        <a href={candidate.url} target="_blank" rel="noopener noreferrer" class="text-blue-700 border-b border-blue-700">Open Apple Music</a>
+                      </label>
+                    <% end %>
+                    <%= if nominee.music != [] do %>
+                      <label class="block mt-2"><input type="radio" name={"selection[contestant:#{nominee.contestant.id}:music_url]"} value="" checked={selected_music?(@review_selections, "contestant:#{nominee.contestant.id}:music_url", "", true)} /> Keep current music link</label>
+                    <% end %>
+                    <p class="text-sm mt-3">Current music player: {display(MusicSearch.player_source(nominee.contestant))}</p>
+                    <%= for {candidate, index} <- Enum.with_index(nominee.music), match?({:ok, _}, MusicSearch.player_url(candidate.url)) do %>
+                      <label class="block mt-2">
+                        <input type="radio" name={"selection[contestant:#{nominee.contestant.id}:embed_url]"} value={index} checked={selected_music?(@review_selections, "contestant:#{nominee.contestant.id}:embed_url", to_string(index), false)} />
+                        Use Apple player: {candidate.title} — {candidate.artist}<%= if candidate.album, do: " (#{candidate.album})" %>
+                      </label>
+                    <% end %>
+                    <%= if Enum.any?(nominee.music, &match?({:ok, _}, MusicSearch.player_url(&1.url))) do %>
+                      <label class="block mt-2"><input type="radio" name={"selection[contestant:#{nominee.contestant.id}:embed_url]"} value="" checked={selected_music?(@review_selections, "contestant:#{nominee.contestant.id}:embed_url", "", true)} /> Keep current music player</label>
+                    <% end %>
+                    <% end %>
+                  </div>
+                <% end %>
+              </div>
+            </details>
+          <% end %>
+          <div class="flex flex-wrap gap-3">
+            <button type="submit" class="bg-yellow-500 rounded px-4 py-2 font-bold">Save approved changes</button>
+            <%= if ShowEnrichment.skipped_count(@preview) > 0 do %>
+              <button type="submit" name="action" value="retry_skipped" class="border border-gray-500 rounded px-4 py-2 font-semibold">Retry skipped Apple searches ({ShowEnrichment.skipped_count(@preview)})</button>
+            <% end %>
+          </div>
+          </fieldset>
+          <%= if @loading do %>
+            <p role="status" class="mt-3 font-semibold" aria-live="polite">
+              <%= case @progress do %>
+                <% {:retry, :started, count, name} -> %>
+                  Retrying Apple searches: {count} completed (up to 10 this round). Searching: {name}.
+                <% {:retry, :completed, count, _name} -> %>
+                  Retrying Apple searches: {count} completed (up to 10 this round).
+                <% _ -> %>
+                  Starting skipped Apple searches…
+              <% end %>
+              Keep this page open until the retry finishes.
+            </p>
+          <% end %>
+        </form>
+      <% end %>
+    </section>
+    """
+  end
+
+  def handle_event("fetch", _params, %{assigns: %{loading: true}} = socket),
+    do: {:noreply, assign(socket, error: "Wait for the current fetch to finish.")}
+
+  def handle_event("fetch", %{"source" => source, "scope" => scope}, socket) do
+    if Map.has_key?(socket.assigns.sources, source) do
+      show = socket.assigns.show
+      shows = Admin.get_all_shows()
+      parent = self()
+      scope = scope_string(scope)
+
+      {:noreply,
+       socket
+       |> assign(
+         source_key: source,
+         scope: scope,
+         preview: nil,
+         review_selections: nil,
+         review_descriptions: %{},
+         error: nil,
+         loading: true,
+         progress: nil
+       )
+       |> start_async(:details, fn ->
+         ShowEnrichment.fetch(show, shows, source, scope, fn current, total ->
+           send(parent, {:details_progress, current, total})
+         end)
+       end)}
+    else
+      {:noreply, assign(socket, error: "Select a supported nomination source.")}
+    end
+  end
+
+  def handle_event("save", _params, %{assigns: %{loading: true}} = socket),
+    do: {:noreply, assign(socket, error: "Wait for the current fetch to finish.")}
+
+  def handle_event(
+        "save",
+        %{"action" => "retry_skipped"} = params,
+        %{assigns: %{preview: preview, loading: false}} = socket
+      )
+      when not is_nil(preview) do
+    selections = Map.get(params, "selection", %{})
+    descriptions = Map.get(params, "descriptions", %{})
+
+    if is_map(selections) and is_map(descriptions) and ShowEnrichment.skipped_count(preview) > 0 do
+      parent = self()
+
+      {:noreply,
+       socket
+       |> assign(
+         review_selections: selections,
+         review_descriptions: descriptions,
+         loading: true,
+         error: nil,
+         progress: nil
+       )
+       |> start_async(:retry_details, fn ->
+         ShowEnrichment.retry_skipped(preview, fn phase, count, name ->
+           send(parent, {:retry_progress, phase, count, name})
+         end)
+       end)}
+    else
+      {:noreply, assign(socket, error: "No skipped searches to retry or invalid review values.")}
+    end
+  end
+
+  def handle_event("save", params, %{assigns: %{preview: preview}} = socket)
+      when not is_nil(preview) do
+    selections = Map.get(params, "selection", %{})
+    descriptions = Map.get(params, "descriptions", %{})
+
+    selections =
+      if is_map(selections),
+        do: Map.reject(selections, fn {_, value} -> value == "" end),
+        else: selections
+
+    case ShowEnrichment.save(socket.assigns.show, preview, selections, descriptions) do
+      {:ok, show} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Approved details saved.")
+         |> redirect(to: "/admin/shows/#{show.id}")}
+
+      {:error, message} ->
+        {:noreply, assign(socket, error: message)}
+    end
+  end
+
+  def handle_info({:details_progress, current, total}, socket),
+    do: {:noreply, assign(socket, progress: {:category, current, total})}
+
+  def handle_info({:retry_progress, phase, count, name}, socket),
+    do: {:noreply, assign(socket, progress: {:retry, phase, count, name})}
+
+  def handle_async(:details, {:ok, {:ok, preview}}, socket),
+    do: {:noreply, assign(socket, preview: preview, loading: false)}
+
+  def handle_async(:details, {:ok, {:error, message}}, socket),
+    do: {:noreply, assign(socket, error: message, loading: false)}
+
+  def handle_async(:details, {:exit, reason}, socket) do
+    require Logger
+    Logger.error("Detail fetch failed: #{inspect(reason)}")
+
+    {:noreply,
+     assign(socket, error: "The detail fetch failed. Please try again.", loading: false)}
+  end
+
+  def handle_async(:retry_details, {:ok, {:ok, preview}}, socket),
+    do: {:noreply, assign(socket, preview: preview, loading: false)}
+
+  def handle_async(:retry_details, {:ok, {:error, message}}, socket),
+    do: {:noreply, assign(socket, error: message, loading: false)}
+
+  def handle_async(:retry_details, {:exit, reason}, socket) do
+    require Logger
+    Logger.error("Detail retry failed: #{inspect(reason)}")
+
+    {:noreply,
+     assign(socket, error: "The retry failed. Your review is still available.", loading: false)}
+  end
+
+  defp scope(%{"category" => category, "contestant" => contestant}),
+    do: {:contestant, category, contestant}
+
+  defp scope(%{"category" => category}), do: {:category, category}
+  defp scope(_), do: :show
+
+  defp scope_string("show"), do: :show
+  defp scope_string("category:" <> id), do: {:category, id}
+
+  defp scope_string("contestant:" <> ids) do
+    case String.split(ids, ":") do
+      [category, contestant] -> {:contestant, category, contestant}
+      _ -> :invalid
+    end
+  end
+
+  defp scope_string(_), do: :invalid
+  defp selected?(nil, _key, _value, default), do: default
+  defp selected?(selections, key, value, _default), do: Map.get(selections, key) == value
+  defp selected_music?(nil, _key, _value, default), do: default
+
+  defp selected_music?(selections, key, value, default),
+    do: if(Map.has_key?(selections, key), do: selections[key] == value, else: default)
+
+  defp blank?(value), do: is_nil(value) or value == ""
+  defp display(value), do: if(blank?(value), do: "Not set", else: value)
+end

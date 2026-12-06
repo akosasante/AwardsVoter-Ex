@@ -33,6 +33,21 @@ credentials and restart the application to revoke existing admin sessions.
 These credentials protect admin routes only; they do not establish ballot
 ownership or authorization.
 
+For local development, you can put environment variables in a root `.env`
+file (one shell-compatible `NAME=value` assignment per line). The file is
+git-ignored but is not loaded automatically. Before starting the server in
+the same shell, load a `.env` file you trust:
+
+```sh
+set -a
+. ./.env
+set +a
+mix phx.server
+```
+
+Sourcing a file executes shell code, so only use one you trust. Restart the
+server after changing its environment. Do not commit or share secrets.
+
 On `/admin/shows`, choose **Fetch nominations** to review Wikipedia data for
 The Game Awards 2026 or the 69th Grammy Awards. Check nominees against the
 linked official source, select the desired categories, and enter an optional
@@ -42,6 +57,61 @@ cannot be selected. A new show starts with voting disabled; leaving its air
 time blank means voting has no automatic deadline. Possible existing shows are
 available for read-only comparison and are never overwritten by the importer.
 The existing JSON upload remains available.
+
+To suggest trailers for an existing movie or game show, set `YOUTUBE_API_KEY`
+in the server environment and select **Movie trailers (YouTube)** or **Game
+trailers (YouTube)** in **Fetch details**. This mode does not require a
+Wikipedia importer. Choose a show, category, or nominee, and review each
+candidate before saving; existing YouTube URLs are preserved unless replaced.
+Each fetch makes at most ten new searches, caches successful responses in
+server memory for up to 24 hours, and stops on a YouTube error. To continue
+after the limit, fetch again or use a smaller scope; fetching again discards
+the current review. Google imposes its own daily quota. Set the key as a
+Gigalixir environment variable for production; do not commit or share it.
+
+On a show's admin page, search categories and expand a category to see its
+nominees and winner controls. In **Edit Show**, select a category and nominee
+to edit; apply each form's changes, then use **Save show** to persist them.
+Switching sections or leaving with unapplied changes prompts for confirmation.
+
+Use **Fetch details** on a show, category, or nominee to review suggestions
+separately from nomination import. Pick a supported ceremony and scope, then
+review Wikipedia links and Apple Music candidates before saving. Existing
+values are kept unless a replacement is selected. For songs without an artist
+in the nominee name, or when that search has no results, the app can search
+using an unambiguous performer in Wikipedia's songwriter credits. Review the
+results before selecting them.
+For artist-focused Grammy categories, the review can suggest an Apple Music
+artist page. For producer and songwriter-of-the-year nominees, it searches the
+first usable credited song or album as an example; verify the result before
+selecting it.
+
+The app limits new Apple searches to ten per fetch or retry and paces them;
+successful results, including empty results, are cached in server memory for
+up to 24 hours. The cache is shared across reviews, bounded to 1,000 entries,
+and cleared on restart; errors and throttling are never cached. Use
+**Retry skipped Apple searches** to continue within the same review without
+repeating completed searches. Apple may separately throttle requests. When it
+provides a Retry-After header, the review shows and observes that delay for
+retries in that review.
+Searches require no API key. Selected song and album links are shown to voters
+through Songlink; artist pages link directly to Apple Music. Retry progress
+shows each Apple request as it starts and finishes. Keep the page open while
+fetching or retrying; leaving discards the in-progress work.
+
+The listening link and music player are separate review choices. Choose an
+Apple song or album as a player, or enter an Apple song or album URL or a
+Spotify track, album, playlist, or embed URL in the nominee editor. Existing Spotify
+players remain available until explicitly changed. Artist pages cannot be
+used as players. Apple Music may offer a preview to listeners who aren't
+subscribed; playback availability depends on the provider.
+
+To reuse a category description, assign the same award-show family to the
+current and earlier shows in **Edit Show**, apply the details, and save each
+show. Only exact category names are matched; conflicting earlier descriptions
+are offered as alternatives. A review must be fetched again if the show
+changes before saving. Images, sourced achievements, and AI-generated
+descriptions are not yet fetched by this workflow.
 
 The importer links to Wikipedia and records attribution and retrieval time in
 the show description. Wikipedia's layout or nominations may change, so the

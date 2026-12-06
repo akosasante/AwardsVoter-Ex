@@ -68,6 +68,7 @@ defmodule AwardsVoter.Web.AdminNominationImportTest do
 
     assert {"/admin/shows/" <> id, _flash} = assert_redirect(view)
     show = ShowTable.get(id)
+    assert show.family == "Grammy"
     assert show.voting_enabled? == false
     assert show.air_datetime == "2027-02-08T00:00"
     assert [%{name: "Another Category", contestants: [%{name: "Two"}]}] = show.categories

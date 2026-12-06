@@ -24,7 +24,7 @@ defmodule AwardsVoter.Context.Application do
         []
       end
 
-    children = [AwardsVoter.Repo] ++ migrator ++ web_children
+    children = [AwardsVoter.Repo, AwardsVoter.Context.MusicSearchCache] ++ migrator ++ web_children
 
     # See https://hexdocs.pm/elixir/Supervisor.html
     # for other strategies and supported options

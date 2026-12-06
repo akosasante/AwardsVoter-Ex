@@ -110,7 +110,7 @@ defmodule AwardsVoter.Context.NominationImport do
       |> Enum.flat_map(fn {"td", _, children} ->
         case Enum.find(children, &category_heading?/1) do
           nil -> []
-          heading -> [category(text(heading), children)]
+          heading -> [category(text(heading), children, heading)]
         end
       end)
 
@@ -138,7 +138,7 @@ defmodule AwardsVoter.Context.NominationImport do
 
     if length(names) == length(cells) do
       Enum.zip_with(names, cells, fn name, {"td", _, children} ->
-        category(text(name), children)
+        category(text(name), children, name)
       end)
     else
       [%{name: "", contestants: [], pending: false}]
@@ -156,7 +156,7 @@ defmodule AwardsVoter.Context.NominationImport do
 
   defp category_heading?(_), do: false
 
-  defp category(name, children) do
+  defp category(name, children, heading) do
     contestants =
       children
       |> Enum.filter(&match?({"ul", _, _}, &1))
@@ -164,11 +164,37 @@ defmodule AwardsVoter.Context.NominationImport do
       |> Enum.map(fn nominee ->
         credits = nominee |> nominee_credits() |> Enum.join("\n")
 
-        %{name: text(nominee), description: credits}
+        %{name: text(nominee), description: credits, links: wiki_links(nominee)}
       end)
 
     pending = contestants == [] and String.contains?(text(children), "Nominees to be announced")
-    %{name: name, contestants: contestants, pending: pending}
+    %{name: name, contestants: contestants, pending: pending, links: wiki_links(heading)}
+  end
+
+  defp wiki_links(node) do
+    node
+    |> Floki.filter_out("style, sup, ul, ol")
+    |> Floki.find("a[href]")
+    |> Enum.flat_map(fn {"a", attrs, _} = link ->
+      href = attrs |> List.keyfind("href", 0, {"href", ""}) |> elem(1)
+
+      url =
+        cond do
+          String.starts_with?(href, "https://en.wikipedia.org/wiki/") ->
+            href
+
+          String.starts_with?(href, "/wiki/") ->
+            "https://en.wikipedia.org" <> href
+
+          String.starts_with?(href, "./") ->
+            "https://en.wikipedia.org/wiki/" <> String.slice(href, 2..-1//1)
+
+          true ->
+            nil
+        end
+
+      if url && text(link) != "", do: [%{name: text(link), url: url}], else: []
+    end)
   end
 
   defp direct_children({_tag, _attrs, children}, tag) do

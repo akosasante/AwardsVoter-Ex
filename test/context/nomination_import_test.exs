@@ -27,7 +27,8 @@ defmodule AwardsVoter.Context.NominationImportTest do
     assert hd(contestants) == %{
              name: "Entry 1",
              description:
-               "Producer credit\nFirst work (album)\nSecond work (single)\nThird work (track)"
+               "Producer credit\nFirst work (album)\nSecond work (single)\nThird work (track)",
+             links: []
            }
 
     assert {:error, _} =
@@ -68,5 +69,33 @@ defmodule AwardsVoter.Context.NominationImportTest do
 
     assert {:error, _} = NominationImport.parse("grammys-2027", html)
     assert {:error, _} = NominationImport.fetch("untrusted-url")
+  end
+
+  test "retains direct Wikipedia links but excludes nested credits and external links" do
+    html =
+      for category <- 1..100, into: "<table class='wikitable'>" do
+        """
+        <tr><td>
+          <div data-mw='Award category'><a href='/wiki/Category_#{category}'>Category #{category}</a></div>
+          <ul>
+            <li>"<a href='./Song'>Song</a>" – <a href='https://en.wikipedia.org/wiki/Artist'>Artist</a>
+              <ul><li><a href='/wiki/Producer'>Producer</a></li></ul>
+              <a href='https://example.com/wiki/Other'>External</a>
+            </li>
+            <li>Entry 2</li><li>Entry 3</li><li>Entry 4</li><li>Entry 5</li>
+          </ul>
+        </td></tr>
+        """
+      end
+
+    assert {:ok, [category | _]} = NominationImport.parse("grammys-2027", html <> "</table>")
+
+    assert [%{name: "Category 1", url: "https://en.wikipedia.org/wiki/Category_1"}] =
+             category.links
+
+    assert [
+             %{name: "Song", url: "https://en.wikipedia.org/wiki/Song"},
+             %{name: "Artist", url: "https://en.wikipedia.org/wiki/Artist"}
+           ] = hd(category.contestants).links
   end
 end

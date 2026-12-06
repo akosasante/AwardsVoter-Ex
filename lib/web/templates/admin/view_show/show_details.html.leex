@@ -1,43 +1,29 @@
-<section class="p-4 px-10 flex flex-col items-stretch w-auto">
-  <style>
-    .horizontal-rule {
-      margin: 0 !important;
-    }
-  </style>
-  <%= link("Back to All Shows", to: "/admin/shows") %>
-  <div class="flex flex-col bg-gray-100 p-4 rounded-sm my-2">
-    <h1><%= @show.name %></h1>
-    <div class="flex flex-row">
-      <%= link("Edit Show", to: Routes.live_path(@socket, AwardsVoter.Web.AdminShowEdit, @show.id), class: "button bg-green-500 rounded w-64 p-2 mr-2", style: "color: black; text-align: center; font-weight: bold;") %>
-      <%= link("Delete", to: Routes.admin_path(@socket, :delete_show, @show), method: :delete, data: [confirm: "Are you sure?"], class: "button bg-red-500 rounded w-64 p-2", style: "color: black; text-align: center; font-weight: bold;") %>
+<section id="admin-show-details" phx-hook="CategorySearch" class="p-4 sm:px-10 max-w-4xl mx-auto text-left" style="overflow-wrap: anywhere;">
+  <%= link("Back to All Shows", to: "/admin/shows", class: "text-blue-700 border-b border-blue-700 font-semibold") %>
+  <div class="bg-gray-100 p-4 rounded-lg my-4">
+    <h1 class="text-2xl font-bold mb-4"><%= @show.name %></h1>
+    <div class="flex flex-wrap gap-3 mb-4">
+      <%= link("Edit Show", to: Routes.live_path(@socket, AwardsVoter.Web.AdminShowEdit, @show.id), class: "button bg-green-500 rounded px-4 py-2", style: "color: black; font-weight: bold;") %>
+      <a href="/admin/shows/<%= @show.id %>/details" class="button bg-yellow-500 rounded px-4 py-2 font-bold" style="color: black;">Fetch details</a>
+      <%= link("Delete", to: Routes.admin_path(@socket, :delete_show, @show), method: :delete, data: [confirm: "Are you sure?"], class: "button bg-red-500 rounded px-4 py-2", style: "color: black; font-weight: bold;") %>
     </div>
     <%= if @show.air_datetime do %><p>Airs on: <%= format_datetime_string(@show.air_datetime) %></p><% end %>
     <p>Voting Enabled?: <%= @show.voting_enabled? %></p>
     <%= if @show.description do %><p><%= @show.description %></p><% end %>
     <%= if @show.categories do %>
-      <h2>Categories</h2>
-      <div class="flex flex-row flex-wrap">
-      <%= for category <- @show.categories do %>
-        <div class="bg-yellow-200 border-2 rounded mx-2 my-1 p-2 <%= if !is_nil(category.winner), do: "bg-green-200 font-bold text-gray-900" %>">
-          <a href="#<%= trim_for_id(category.name) %>"><%= category.name %></a>
-        </div>
-      <% end %>
-      </div>
+      <h2 class="text-xl font-bold mt-6 mb-3">Categories (<%= length(@show.categories) %>)</h2>
+      <label for="show-category-search" class="block font-semibold mb-1">Find a category</label>
+      <input id="show-category-search" type="search" data-category-search placeholder="Search categories" class="w-full rounded mb-4">
       <%= for {category, index} <- Enum.with_index(@show.categories) do %>
-        <%= Phoenix.Component.live_component(%{module: AwardsVoter.Web.AdminCategoryDetails, id: "category-#{index}", category: category}) %>
-        <hr class="horizontal-rule">
+        <%= Phoenix.Component.live_component(%{module: AwardsVoter.Web.AdminCategoryDetails, id: "category-#{index}", category: category, show_id: @show.id}) %>
       <% end %>
     <% end %>
     <%= if @show_modal do %>
       <div class="modal-backdrop fixed top-0 left-0 bg-gray-200 h-screen w-screen z-50 flex justify-center items-center bg-opacity-50">
         <img phx-click="close_modal" class="absolute top-0 right-0 h-6 cursor-pointer" style="margin: 2rem !important;" src="/images/close.svg" alt="close modal">
         <div class="bg-white p-6">
-          <%= if (@show_modal_type == "youtube" or @show_modal_type == "spotify") && @show_modal_content do %>
-            <iframe class="mx-auto" width="840" height="473" src="<%= @show_modal_content %>" frameborder="0" allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture" allowtransparency allowfullscreen></iframe>
-          <% end %>
-
-          <%= if @show_modal_type == "wikipedia" && @show_modal_content do %>
-          <iframe class="mx-auto" width="1024" height="946" src="<%= @show_modal_content %>"></iframe>
+          <%= if (@show_modal_type == "youtube" or @show_modal_type == "spotify" or @show_modal_type == "music") && @show_modal_content do %>
+            <iframe title="Media player" class="mx-auto max-w-full" width="840" height="473" src="<%= @show_modal_content %>" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowtransparency allowfullscreen></iframe>
           <% end %>
         </div>
       </div>

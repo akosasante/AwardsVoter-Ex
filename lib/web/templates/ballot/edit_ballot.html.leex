@@ -32,26 +32,25 @@
                         <%= if contestant.youtube_url do %>
                         <img phx-click="show_modal" phx-value-show_modal_type="youtube" phx-value-show_modal_content="<%= format_youtube_url(contestant.youtube_url) %>" alt="<%= contestant.name %>_youtube_link" class="object-contain h-8 mr-auto bg-transparent p-1 z-50" src="/images/youtube.png">
                         <% end %>
-                        <%= if contestant.spotify_url do %>
-                        <img phx-click="show_modal" phx-value-show_modal_type="spotify" phx-value-show_modal_content="<%= format_spotify_url(contestant.spotify_url) %>" alt="<%= contestant.name %>_spotify_link" class="object-contain h-8 mr-auto bg-transparent p-0 z-50" src="/images/spotify.png">
-                        <% end %>
-                        <%= if contestant.wiki_url do %>
-                        <img phx-click="show_modal" phx-value-show_modal_type="wikipedia" phx-value-show_modal_content="<%= contestant.wiki_url %>" alt="<%= contestant.name %>_wikipedia_link" class="object-contain h-8 mr-auto bg-transparent p-2 z-50" src="/images/wikipedia.png">
-                        <% end %>
                     </aside>
                 </div>
+                <%= if url = wikipedia_link(contestant) do %>
+                    <a href="<%= url %>" target="_blank" rel="noopener noreferrer" class="text-blue-700 border-b border-blue-700 font-semibold mb-4">Open Wikipedia for <%= contestant.name %></a>
+                <% end %>
+                <%= if player = music_player(contestant) do %>
+                    <button type="button" phx-click="show_modal" phx-value-show_modal_type="music" phx-value-show_modal_content="<%= player %>" class="text-blue-700 border-b border-blue-700 font-semibold mb-4 text-left">Play music preview for <%= contestant.name %></button>
+                <% end %>
+                <%= if link = music_link(contestant) do %>
+                    <a href="<%= link.url %>" target="_blank" rel="noopener noreferrer" class="text-blue-700 border-b border-blue-700 font-semibold mb-4"><%= link.label %></a>
+                <% end %>
              <% end %>
         </div>
         <%= if @show_modal do %>
         <div class="modal-backdrop fixed top-0 left-0 bg-gray-200 h-screen w-screen z-50 flex justify-center items-center bg-opacity-50">
             <img phx-click="close_modal" class="absolute top-0 right-0 h-6 cursor-pointer" style="margin: 2rem !important;" src="/images/close.svg" alt="close modal">
             <div class="bg-white p-6">
-                <%= if (@show_modal_type == "youtube" or @show_modal_type == "spotify") && @show_modal_content do %>
-                <iframe class="mx-auto" width="840" height="473" src="<%= @show_modal_content %>" frameborder="0" allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture" allowtransparency allowfullscreen></iframe>
-                <% end %>
-
-                <%= if @show_modal_type == "wikipedia" && @show_modal_content do %>
-                <iframe class="mx-auto" width="1024" height="946" src="<%= @show_modal_content %>"></iframe>
+                <%= if (@show_modal_type == "youtube" or @show_modal_type == "spotify" or @show_modal_type == "music") && @show_modal_content do %>
+                <iframe title="Media player" class="mx-auto max-w-full" width="840" height="473" src="<%= @show_modal_content %>" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowtransparency allowfullscreen></iframe>
                 <% end %>
             </div>
         </div>

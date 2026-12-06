@@ -2,7 +2,7 @@ defmodule AwardsVoter.Web.AdminShowEdit do
   use AwardsVoter.Web, :live_view
   on_mount AwardsVoter.Web.AdminAuth
 
-  alias AwardsVoter.Context.Admin
+  alias AwardsVoter.Context.{Admin, MusicSearch}
   alias AwardsVoter.Context.Models.Show
   alias AwardsVoter.Web.Router.Helpers, as: Routes
 
@@ -82,29 +82,46 @@ defmodule AwardsVoter.Web.AdminShowEdit do
     original_contestant =
       Admin.get_contestant_by_name(updated_show, selected_category_name, selected_contestant_name)
 
-    new_show =
-      Admin.update_show_contestant(
-        updated_show,
-        selected_category_name,
-        original_contestant,
-        updated_contestant_map
-      )
+    case validate_player(updated_contestant_map) do
+      {:ok, attrs} ->
+        new_show =
+          Admin.update_show_contestant(
+            updated_show,
+            selected_category_name,
+            original_contestant,
+            attrs
+          )
 
-    socket =
-      socket
-      |> assign(:updated_show, new_show)
-      |> assign(:selected_contestant_name, updated_contestant_map["name"])
+        {:noreply,
+         socket
+         |> clear_flash(:error)
+         |> assign(:updated_show, new_show)
+         |> assign(:selected_contestant_name, attrs["name"])}
 
-    {:noreply, socket}
+      {:error, message} ->
+        {:noreply, put_flash(socket, :error, message)}
+    end
   end
 
-  def handle_event("save_contestant_details", %{"new_contestant" => new_contestant_map}, %{assigns: %{updated_show: updated_show, selected_category_name: selected_category_name}} = socket) do
-      show = Admin.add_show_contestant(updated_show, selected_category_name, new_contestant_map)
-      socket =
-        socket
-        |> assign(:updated_show, show)
-        |> assign(:selected_contestant_name, new_contestant_map["name"])
-    {:noreply, socket}
+  def handle_event(
+        "save_contestant_details",
+        %{"new_contestant" => new_contestant_map},
+        %{assigns: %{updated_show: updated_show, selected_category_name: selected_category_name}} =
+          socket
+      ) do
+    case validate_player(new_contestant_map) do
+      {:ok, attrs} ->
+        show = Admin.add_show_contestant(updated_show, selected_category_name, attrs)
+
+        {:noreply,
+         socket
+         |> clear_flash(:error)
+         |> assign(:updated_show, show)
+         |> assign(:selected_contestant_name, attrs["name"])}
+
+      {:error, message} ->
+        {:noreply, put_flash(socket, :error, message)}
+    end
   end
 
   def handle_event("show_category", %{"category" => category_name}, socket) do
@@ -118,6 +135,8 @@ defmodule AwardsVoter.Web.AdminShowEdit do
         |> assign(:selected_category_name, category_name)
         |> assign(:show_category, true)
       end
+      |> assign(:selected_contestant_name, nil)
+      |> assign(:show_contestant, false)
 
     {:noreply, socket}
   end
@@ -136,6 +155,20 @@ defmodule AwardsVoter.Web.AdminShowEdit do
       end
 
     {:noreply, socket}
+  end
+
+  def handle_event("discard_contestant", _params, socket) do
+    {:noreply, assign(socket, selected_contestant_name: nil, show_contestant: false)}
+  end
+
+  def handle_event("discard_category", _params, socket) do
+    {:noreply,
+     assign(socket,
+       selected_category_name: nil,
+       show_category: false,
+       selected_contestant_name: nil,
+       show_contestant: false
+     )}
   end
 
   def handle_event(
@@ -189,6 +222,8 @@ defmodule AwardsVoter.Web.AdminShowEdit do
       socket
       |> assign(:selected_category_name, "")
       |> assign(:show_category, true)
+      |> assign(:selected_contestant_name, nil)
+      |> assign(:show_contestant, false)
 
     {:noreply, socket}
   end
@@ -201,4 +236,17 @@ defmodule AwardsVoter.Web.AdminShowEdit do
 
     {:noreply, socket}
   end
+
+  defp validate_player(%{"embed_url" => url} = attrs) when is_binary(url) do
+    if String.trim(url) == "" or match?({:ok, _}, MusicSearch.player_url(String.trim(url))) do
+      {:ok, attrs |> Map.put("embed_url", String.trim(url)) |> Map.put("spotify_url", nil)}
+    else
+      {:error, "Enter a valid Apple Music song or album URL, or Spotify player URL."}
+    end
+  end
+
+  defp validate_player(%{"embed_url" => _}),
+    do: {:error, "Enter a valid Apple Music song or album URL, or Spotify player URL."}
+
+  defp validate_player(attrs), do: {:ok, attrs}
 end

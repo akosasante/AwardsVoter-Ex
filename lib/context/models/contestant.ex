@@ -17,6 +17,9 @@ defmodule AwardsVoter.Context.Models.Contestant do
           image_url: String.t() | nil,
           youtube_url: String.t() | nil,
           spotify_url: String.t() | nil,
+          embed_url: String.t() | nil,
+          music_url: String.t() | nil,
+          music_label: String.t() | nil,
           wiki_url: String.t() | nil,
           billboard_stats: String.t() | nil
         }
@@ -27,6 +30,9 @@ defmodule AwardsVoter.Context.Models.Contestant do
     field :image_url, :string
     field :youtube_url, :string
     field :spotify_url, :string
+    field :embed_url, :string
+    field :music_url, :string
+    field :music_label, :string
     field :wiki_url, :string
     field :billboard_stats, :string
   end
@@ -40,11 +46,35 @@ defmodule AwardsVoter.Context.Models.Contestant do
       :image_url,
       :youtube_url,
       :spotify_url,
+      :embed_url,
+      :music_url,
+      :music_label,
       :wiki_url,
       :billboard_stats
     ])
+    |> clear_old_music_label()
     |> validate_required([:name])
   end
+
+  defp clear_old_music_label(changeset) do
+    case {fetch_change(changeset, :music_url), fetch_change(changeset, :music_label)} do
+      {{:ok, _}, :error} -> put_change(changeset, :music_label, nil)
+      _ -> changeset
+    end
+  end
+
+  def wikipedia_link(%Contestant{wiki_url: url}) when is_binary(url) do
+    case URI.parse(url) do
+      %URI{scheme: scheme, host: host, userinfo: nil}
+      when scheme in ["https", "http"] and is_binary(host) and host != "" ->
+        url
+
+      _ ->
+        nil
+    end
+  end
+
+  def wikipedia_link(_), do: nil
 
   @spec to_changeset(Contestant.t()) :: Changeset.t()
   def to_changeset(%Contestant{} = contestant) do

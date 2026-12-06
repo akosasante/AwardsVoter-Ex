@@ -112,6 +112,10 @@
 /*noinspection CssInvalidAtRule*/
 @tailwind utilities;
 
+[data-category-name][hidden] {
+  display: none;
+}
+
 a {
   text-decoration: none !important;
 }

@@ -38,6 +38,30 @@ defmodule AwardsVoter.Context.Models.ContestantTest do
   end
 
   describe "Contestant.update/2" do
+    test "clears an unchanged example label when the music URL changes" do
+      contestant =
+        build(:contestant,
+          music_url: "https://music.apple.com/us/song/old/1",
+          music_label: "Old song - Artist"
+        )
+
+      assert {:ok, updated} =
+               Contestant.update(contestant, %{
+                 music_url: "https://music.apple.com/us/artist/artist/2",
+                 music_label: contestant.music_label
+               })
+
+      assert updated.music_label == nil
+
+      assert {:ok, updated} =
+               Contestant.update(contestant, %{
+                 music_url: "https://music.apple.com/us/song/new/3",
+                 music_label: "New song - Artist"
+               })
+
+      assert updated.music_label == "New song - Artist"
+    end
+
     test "returns applied changes if changeset is valid" do
       orig_contestant = build(:contestant)
       updated_contestant = %{orig_contestant | name: "Updated Contestant"} |> Map.from_struct()

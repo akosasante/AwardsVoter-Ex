@@ -84,6 +84,7 @@ defmodule AwardsVoter.Context.ImportedShows do
   defp show_attrs(preview, name, air_datetime, categories) do
     %{
       "name" => String.trim(name),
+      "family" => preview.source.family,
       "air_datetime" => if(air_datetime == "", do: nil, else: air_datetime),
       "voting_enabled?" => false,
       "description" =>

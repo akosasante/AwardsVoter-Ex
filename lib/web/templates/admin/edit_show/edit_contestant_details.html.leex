@@ -1,5 +1,5 @@
 <%= if !is_nil(@contestant_changeset) do %>
-    <%= form_for @contestant_changeset, "#", [phx_submit: :save_contestant_details, class: "flex flex-col space-y-9 mb-9"], fn f -> %>
+    <%= form_for @contestant_changeset, "#", [phx_submit: :save_contestant_details, data: [editor_form: "contestant"], class: "flex flex-col gap-2"], fn f -> %>
       <%= label f, :name, "Contestant Name" %>
       <%= text_input f, :name, class: "w-full" %>
 
@@ -12,15 +12,25 @@
       <%= label f, :youtube_url, "Youtube URL" %>
       <%= text_input f, :youtube_url, class: "w-full" %>
 
-      <%= label f, :spotify_url, "Spotify URL" %>
-      <%= text_input f, :spotify_url, class: "w-full" %>
+      <%= label f, :embed_url, "Music player URL (Apple Music or Spotify)" %>
+      <%= text_input f, :embed_url, value: input_value(f, :embed_url) || input_value(f, :spotify_url), class: "w-full" %>
+      <p class="text-sm">Paste an Apple Music song or album link, or a Spotify link or embed URL. Artist pages are links only.</p>
 
-      <%= label f, :wikipedia_url, "Wikipedia URL" %>
+      <%= label f, :music_url, "Apple Music URL (artist page or song/album for Songlink)" %>
+      <%= text_input f, :music_url, class: "w-full" %>
+
+      <%= label f, :music_label, "Example work link label (optional)" %>
+      <%= text_input f, :music_label, class: "w-full" %>
+
+      <%= label f, :wiki_url, "Wikipedia URL" %>
       <%= text_input f, :wiki_url, class: "w-full" %>
 
-      <%= label f, :billboard_stats, "Billboard Stats" %>
+      <%= label f, :billboard_stats, "Achievements" %>
       <%= text_input f, :billboard_stats, class: "w-full" %>
 
-      <%= submit "Update Contestant", class: "bg-yellow-500 rounded w-64 p-2 mr-2" %>
+      <div class="flex flex-wrap gap-3 mt-3">
+        <%= submit "Apply nominee details", class: "bg-yellow-500 rounded p-2 font-semibold" %>
+        <button type="button" phx-click="discard_contestant" data-confirm="Discard unapplied nominee changes and close this section?" class="border border-gray-500 rounded p-2 font-semibold">Discard unapplied changes</button>
+      </div>
     <% end %>
 <% end %>

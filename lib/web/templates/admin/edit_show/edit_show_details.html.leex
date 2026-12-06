@@ -1,6 +1,9 @@
-<%= form_for @show_changeset, "#", [phx_submit: :save_show_details, class: "flex flex-col space-y-9 mb-9"], fn f -> %>
+<%= form_for @show_changeset, "#", [phx_submit: :save_show_details, data: [editor_form: "show"], class: "flex flex-col gap-2"], fn f -> %>
   <%= label f, :name, "Show Name" %>
   <%= text_input f, :name, class: "w-full" %>
+
+  <%= label f, :family, "Award show family (confirm before reusing past descriptions)" %>
+  <%= select f, :family, [{"Not assigned", ""}, {"Grammy", "Grammy"}, {"Game Awards", "Game Awards"}] %>
 
   <%= label f, :voting_enabled?, "Is Voting Enabled?" %>
   <%= select f, :voting_enabled?, [true, false] %>
@@ -13,5 +16,8 @@
   <%= datetime_local_input f, :air_datetime %>
 
 
-  <%= submit "Update Show", class: "bg-yellow-500 rounded w-64 p-2 mr-2" %>
+  <div class="flex flex-wrap gap-3 mt-3">
+    <%= submit "Apply show details", class: "bg-yellow-500 rounded p-2 font-semibold" %>
+    <button type="reset" class="border border-gray-500 rounded p-2 font-semibold">Discard unapplied changes</button>
+  </div>
 <% end %>

@@ -3,12 +3,24 @@ defmodule AwardsVoter.Web.BallotView do
 
   alias AwardsVoter.Context.Models.Vote
   alias AwardsVoter.Context.Models.Show
+  alias AwardsVoter.Context.Models.Contestant
+  alias AwardsVoter.Context.MusicSearch
 
   @buffer_airdate_duration 60 * 10 # users can still enter their votes up to 10 minutes after the starting time of the show
 
   def matching_contestant?(vote_map, category, contestant) do
     Map.get(vote_map, category.name) == contestant.name
   end
+
+  def music_link(contestant) do
+    case MusicSearch.listening_link(contestant.music_url, contestant.music_label) do
+      {:ok, link} -> link
+      {:error, _} -> nil
+    end
+  end
+
+  def music_player(contestant), do: MusicSearch.player(contestant)
+  def wikipedia_link(contestant), do: Contestant.wikipedia_link(contestant)
 
   def get_voted_for_contestant(ballot, category) do
     case Enum.find(ballot.votes, fn vote -> vote.category.name == category.name end) do
