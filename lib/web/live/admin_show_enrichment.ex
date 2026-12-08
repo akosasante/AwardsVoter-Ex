@@ -89,7 +89,7 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
             <% end %>
           <% else %>
           <p>Source: <a href={@preview.source.url} target="_blank" rel="noopener noreferrer" class="text-blue-700 border-b border-blue-700">Wikipedia</a>. Apple results are candidates; verify the title, artist and album before selecting.</p>
-          <p class="mt-2">This app performs up to 10 new Apple searches per fetch or retry. Successful searches, including empty results, are cached for up to 24 hours or until the server restarts. Images, chart achievements and AI summaries are not available yet.</p>
+          <p class="mt-2">This app performs up to 10 new Apple searches per fetch or retry. Successful searches, including empty results, are cached for up to 24 hours or until the server restarts. Music artwork and AI summaries are not fetched here.</p>
           <p class="mt-2" role="status">Latest fetch or retry: {@preview.music_state.cache_hits} cache hits, {@preview.music_state.requests} new Apple searches. Wikipedia is fetched again each time you fetch details.</p>
           <%= if @preview.music_state.provider_message do %>
             <p role="alert" class="mt-2 text-red-700">{@preview.music_state.provider_message}</p>
@@ -134,6 +134,21 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
                           <p class="text-sm mt-2">Candidate: <a href={candidate.url} target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">{candidate.name}</a><%= if candidate.description, do: " — #{candidate.description}" %></p>
                           <%= if candidate.note && candidate.note != "" do %><p role="status">{candidate.note}</p><% end %>
                           <%= if candidate.facts == [] do %><p>No supported facts found for this candidate.</p><% end %>
+                        <% end %>
+                        <p class="text-sm mt-3">Current image: {display(nominee.contestant.image_url)}</p>
+                        <%= for {candidate, index} <- Enum.with_index(nominee.achievement) do %>
+                          <%= if Map.get(candidate, :image_url) do %>
+                            <label class="flex items-center gap-3 mt-2">
+                              <input type="radio" name={"selection[contestant:#{nominee.contestant.id}:image]"} value={index} checked={selected?(@review_selections, "contestant:#{nominee.contestant.id}:image", to_string(index), false)} />
+                              <img src={Map.get(candidate, :image_url)} alt={"#{candidate.name} cover or poster"} loading="lazy" class="h-24 w-16 object-contain border border-gray-200 bg-white" />
+                              <span>Use this <%= if String.contains?(candidate.url, "/games/"), do: "game cover", else: "movie or series poster" %>: {candidate.name}
+                                <a href={candidate.url} target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">Open source</a>
+                              </span>
+                            </label>
+                          <% end %>
+                        <% end %>
+                        <%= if Enum.any?(nominee.achievement, &is_binary(Map.get(&1, :image_url))) do %>
+                          <label class="block mt-2"><input type="radio" name={"selection[contestant:#{nominee.contestant.id}:image]"} value="" checked={selected?(@review_selections, "contestant:#{nominee.contestant.id}:image", "", true)} /> Keep current image</label>
                         <% end %>
                         <%= for {{candidate, fact}, index} <- Enum.with_index(Enum.flat_map(nominee.achievement, fn candidate -> Enum.map(candidate.facts, &{candidate, &1}) end)) do %>
                           <label class="block mt-2">

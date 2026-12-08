@@ -6,6 +6,11 @@
   <%= if @contestant.image_url do %>
     <img class="object-contain h-48 mt-3" alt="<%= @contestant.name %>" src="<%= @contestant.image_url %>">
   <% end %>
+  <%= if @contestant.sourced_image do %>
+  <%= if url = achievement_url(@contestant.sourced_image["source_url"]) do %>
+    <p class="mt-2 text-sm">Image source: <a href="<%= url %>" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline"><%= @contestant.sourced_image["attribution"] || @contestant.sourced_image["provider"] %></a><%= if @contestant.sourced_image["retrieved_at"], do: ", retrieved #{@contestant.sourced_image["retrieved_at"]}" %></p>
+  <% end %>
+  <% end %>
   <%= if @contestant.description do %><p class="mt-3 whitespace-pre-line"><%= @contestant.description %></p><% end %>
   <a href="/admin/shows/<%= @show_id %>/details?<%= URI.encode_query(%{category: @category.id, contestant: @contestant.id}) %>" class="inline-block text-blue-700 border-b border-blue-700 font-semibold mt-3">Fetch nominee details</a>
   <%= if link = music_link(@contestant) do %>

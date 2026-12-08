@@ -23,7 +23,8 @@ defmodule AwardsVoter.Context.Models.Contestant do
           wiki_url: String.t() | nil,
           metacritic_url: String.t() | nil,
           billboard_stats: String.t() | nil,
-          sourced_achievements: list(map())
+          sourced_achievements: list(map()),
+          sourced_image: map() | nil
         }
 
   embedded_schema do
@@ -39,6 +40,7 @@ defmodule AwardsVoter.Context.Models.Contestant do
     field :metacritic_url, :string
     field :billboard_stats, :string
     field :sourced_achievements, {:array, :map}, default: []
+    field :sourced_image, :map
   end
 
   @spec changeset(Contestant.t(), map()) :: Ecto.Changeset.t()
@@ -56,9 +58,11 @@ defmodule AwardsVoter.Context.Models.Contestant do
       :wiki_url,
       :metacritic_url,
       :billboard_stats,
-      :sourced_achievements
+      :sourced_achievements,
+      :sourced_image
     ])
     |> clear_old_music_label()
+    |> clear_stale_sourced_image()
     |> validate_required([:name])
     |> validate_change(:metacritic_url, fn :metacritic_url, url ->
       if metacritic_url(url),
@@ -71,6 +75,11 @@ defmodule AwardsVoter.Context.Models.Contestant do
       else
         [sourced_achievements: "contains an invalid sourced achievement"]
       end
+    end)
+    |> validate_change(:sourced_image, fn :sourced_image, image ->
+      if valid_sourced_image?(image),
+        do: [],
+        else: [sourced_image: "contains invalid sourced image metadata"]
     end)
   end
 
@@ -100,6 +109,116 @@ defmodule AwardsVoter.Context.Models.Contestant do
       _ -> changeset
     end
   end
+
+  defp clear_stale_sourced_image(changeset) do
+    case fetch_change(changeset, :image_url) do
+      {:ok, new_url} ->
+        current_url = changeset.data.image_url
+        sourced_change = fetch_change(changeset, :sourced_image)
+
+        preserve =
+          case sourced_change do
+            {:ok, %{"image_url" => url}} -> url == new_url
+            {:ok, %{image_url: url}} -> url == new_url
+            _ -> false
+          end
+
+        cond do
+          preserve ->
+            changeset
+
+          new_url != current_url ->
+            put_change(changeset, :sourced_image, nil)
+
+          true ->
+            changeset
+        end
+
+      :error ->
+        changeset
+    end
+  end
+
+  def valid_sourced_image?(nil), do: true
+
+  def valid_sourced_image?(image) when is_map(image) do
+    required = ["provider", "source_id", "source_url", "image_url", "retrieved_at"]
+
+    Enum.all?(required, &(is_binary(image[&1]) and image[&1] != "")) and
+      sourced_image_url(image)
+      |> is_binary()
+  end
+
+  def valid_sourced_image?(_), do: false
+
+  def sourced_image_url(%Contestant{sourced_image: source, image_url: image_url})
+      when is_map(source) do
+    if sourced_image_url(source) == image_url, do: image_url
+  end
+
+  def sourced_image_url(%Contestant{image_url: image_url}), do: image_url
+
+  def sourced_image_url(%{"provider" => "IGDB", "image_url" => url, "source_url" => page}),
+    do: if(valid_igdb_image_url?(url), do: valid_igdb_page_url(page) && url)
+
+  def sourced_image_url(%{"provider" => "TMDB", "image_url" => url, "source_url" => page}),
+    do: if(valid_tmdb_image_url?(url), do: valid_tmdb_page_url(page) && url)
+
+  def sourced_image_url(_), do: nil
+
+  defp valid_igdb_page_url(url) do
+    case achievement_url(url) do
+      "https://www.igdb.com/games/" <> _ -> url
+      _ -> nil
+    end
+  end
+
+  defp valid_tmdb_page_url(url) do
+    case achievement_url(url) do
+      "https://www.themoviedb.org/" <> _ -> url
+      _ -> nil
+    end
+  end
+
+  defp valid_igdb_image_url?(url) when is_binary(url) do
+    case URI.parse(url) do
+      %URI{
+        scheme: "https",
+        host: "images.igdb.com",
+        port: 443,
+        userinfo: nil,
+        query: nil,
+        fragment: nil,
+        path: "/igdb/image/upload/t_cover_big/" <> file
+      } ->
+        Regex.match?(~r/^[a-zA-Z0-9_]+\.(jpg|png)$/u, file)
+
+      _ ->
+        false
+    end
+  end
+
+  defp valid_igdb_image_url?(_), do: false
+
+  defp valid_tmdb_image_url?(url) when is_binary(url) do
+    case URI.parse(url) do
+      %URI{
+        scheme: "https",
+        host: "image.tmdb.org",
+        port: 443,
+        userinfo: nil,
+        query: nil,
+        fragment: nil,
+        path: "/t/p/w500/" <> file
+      } ->
+        Regex.match?(~r{^[A-Za-z0-9_.-]+\.(jpg|jpeg|png)$}u, file)
+
+      _ ->
+        false
+    end
+  end
+
+  defp valid_tmdb_image_url?(_), do: false
 
   def wikipedia_link(%Contestant{wiki_url: url}) when is_binary(url) do
     case URI.parse(url) do

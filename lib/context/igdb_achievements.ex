@@ -123,7 +123,7 @@ defmodule AwardsVoter.Context.IgdbAchievements do
     body =
       "search #{Jason.encode!(title)}; " <>
         "fields name,url,first_release_date,platforms.name,rating,rating_count," <>
-        "aggregated_rating,aggregated_rating_count; limit 5;"
+        "aggregated_rating,aggregated_rating_count,cover.image_id; limit 5;"
 
     headers = [{"client-id", client_id}, {"authorization", "Bearer " <> token} | @headers]
 
@@ -204,13 +204,29 @@ defmodule AwardsVoter.Context.IgdbAchievements do
             id
           )
 
+      {image_url, sourced_image, image_warning} = cover(game, common, id)
+
+      note =
+        Enum.join(
+          Enum.reject(
+            [
+              "Verify the game and edition. IGDB critic ratings are not Metacritic scores.",
+              image_warning
+            ],
+            &is_nil/1
+          ),
+          " "
+        )
+
       {:ok,
        %{
          name: name,
          description: description,
          url: url,
          facts: facts,
-         note: "Verify the game and edition. IGDB critic ratings are not Metacritic scores."
+         image_url: image_url,
+         image_source: sourced_image,
+         note: note
        }}
     else
       _ -> {:error, "IGDB returned an invalid game URL or identity details."}
@@ -218,6 +234,31 @@ defmodule AwardsVoter.Context.IgdbAchievements do
   end
 
   defp candidate(_), do: {:error, "IGDB returned an invalid game candidate."}
+
+  defp cover(%{"cover" => %{"image_id" => image_id}}, common, id)
+       when is_binary(image_id) do
+    if Regex.match?(~r/^[a-zA-Z0-9_]+$/u, image_id) do
+      url = "https://images.igdb.com/igdb/image/upload/t_cover_big/#{image_id}.jpg"
+
+      source =
+        Map.merge(common, %{
+          "source_id" => "IGDB:game:#{id}:cover",
+          "image_url" => url,
+          "attribution" => "IGDB game cover"
+        })
+
+      {url, source, nil}
+    else
+      {nil, nil, "IGDB returned invalid cover metadata."}
+    end
+  end
+
+  defp cover(%{"cover" => nil}, _common, _id), do: {nil, nil, nil}
+
+  defp cover(%{"cover" => _cover}, _common, _id),
+    do: {nil, nil, "IGDB returned invalid cover metadata."}
+
+  defp cover(_game, _common, _id), do: {nil, nil, nil}
 
   defp description(game) do
     with {:ok, date} <- release_date(game["first_release_date"]),

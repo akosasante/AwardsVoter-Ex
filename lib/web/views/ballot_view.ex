@@ -6,7 +6,8 @@ defmodule AwardsVoter.Web.BallotView do
   alias AwardsVoter.Context.Models.Contestant
   alias AwardsVoter.Context.MusicSearch
 
-  @buffer_airdate_duration 60 * 10 # users can still enter their votes up to 10 minutes after the starting time of the show
+  # users can still enter their votes up to 10 minutes after the starting time of the show
+  @buffer_airdate_duration 60 * 10
 
   def matching_contestant?(vote_map, category, contestant) do
     Map.get(vote_map, category.name) == contestant.name
@@ -23,6 +24,7 @@ defmodule AwardsVoter.Web.BallotView do
   def wikipedia_link(contestant), do: Contestant.wikipedia_link(contestant)
   def metacritic_url(url), do: Contestant.metacritic_url(url)
   def achievement_url(url), do: Contestant.achievement_url(url)
+  def sourced_image_url(contestant), do: Contestant.sourced_image_url(contestant)
 
   def wikipedia_frame_url(contestant) do
     with url when is_binary(url) <- wikipedia_link(contestant),
@@ -52,18 +54,26 @@ defmodule AwardsVoter.Web.BallotView do
 
   def has_vote?(category, vote_map, ballot) do
     in_vote_map = category.name in Map.keys(vote_map)
-    in_ballot = category.name in Enum.map(ballot.votes, fn %Vote{category: category} -> category.name end)
+
+    in_ballot =
+      category.name in Enum.map(ballot.votes, fn %Vote{category: category} -> category.name end)
+
     in_vote_map or in_ballot
   end
 
   def format_datetime_string(datetime_string) do
     {:ok, datetime, _utc_offset} = DateTime.from_iso8601(datetime_string <> ":00Z")
-    {:ok, %DateTime{year: year, month: month, day: day, hour: hour, minute: minute}} = DateTime.from_naive(datetime, "America/Toronto", Tz.TimeZoneDatabase)
-    time = if hour > 12 do
-      "#{hour - 12}:#{String.pad_leading("#{minute}", 2, "0")}PM"
-    else
-      "#{hour}:#{String.pad_leading("#{minute}", 2, "0")}AM"
-    end
+
+    {:ok, %DateTime{year: year, month: month, day: day, hour: hour, minute: minute}} =
+      DateTime.from_naive(datetime, "America/Toronto", Tz.TimeZoneDatabase)
+
+    time =
+      if hour > 12 do
+        "#{hour - 12}:#{String.pad_leading("#{minute}", 2, "0")}PM"
+      else
+        "#{hour}:#{String.pad_leading("#{minute}", 2, "0")}AM"
+      end
+
     "#{day}/#{month}/#{year} at #{time}"
   end
 
@@ -81,11 +91,14 @@ defmodule AwardsVoter.Web.BallotView do
       spotify_url
     else
       pattern = ~r/^https:\/\/open\.spotify\.com\/(\w+)\/(.*)$/
+
       case Regex.run(pattern, spotify_url, capture: :all_but_first) do
         [type_of_spotify_entity, spotify_id] ->
           [base_url, _] = String.split(spotify_url, type_of_spotify_entity)
           "#{base_url}embed/#{type_of_spotify_entity}/#{spotify_id}"
-        nil -> ""
+
+        nil ->
+          ""
       end
     end
   end
@@ -103,10 +116,18 @@ defmodule AwardsVoter.Web.BallotView do
     voted_for = get_voted_for_contestant(ballot, category)
 
     cond do
-      is_nil(category.winner) and !is_nil(Map.get(voted_for, :name)) and unique_vote?(category, ballot, other_ballot) -> "bg-yellow-200"
-      is_nil(category.winner) -> "bg-white"
-      Map.get(voted_for, :name) == category.winner.name -> "bg-green-300"
-      true -> "bg-red-300"
+      is_nil(category.winner) and !is_nil(Map.get(voted_for, :name)) and
+          unique_vote?(category, ballot, other_ballot) ->
+        "bg-yellow-200"
+
+      is_nil(category.winner) ->
+        "bg-white"
+
+      Map.get(voted_for, :name) == category.winner.name ->
+        "bg-green-300"
+
+      true ->
+        "bg-red-300"
     end
   end
 

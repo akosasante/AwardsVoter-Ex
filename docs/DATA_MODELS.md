@@ -169,6 +169,7 @@ may be people, songs, albums, films, artists, or other award-specific entries.
 | `metacritic_url` | string | No | Manually entered Metacritic HTTPS link |
 | `billboard_stats` | string | No | Optional award/chart statistics displayed to users |
 | `sourced_achievements` | list of maps | No | Individually approved facts, including provider, metric, value, source URL, source ID and retrieval time |
+| `sourced_image` | map | No | Optional approved IGDB cover or TMDB poster provenance: provider, source identity, provider page URL, image URL, attribution and retrieval time |
 
 Contestants are embedded in a category's `contestants` list. The same semantic
 contestant can appear in more than one category within a show, with a separate

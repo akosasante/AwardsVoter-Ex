@@ -19,6 +19,7 @@ defmodule AwardsVoter.Context.TmdbAchievementsTest do
               "id" => String.to_integer(id),
               "title" => "Film #{id}",
               "release_date" => "2020-01-01",
+              "poster_path" => "/poster#{id}.jpg",
               "vote_average" => 7.5,
               "vote_count" => 12,
               "budget" => 100,
@@ -34,6 +35,8 @@ defmodule AwardsVoter.Context.TmdbAchievementsTest do
 
     assert Enum.map([first, second, third], & &1.name) == ["Film 1", "Film 2", "Film 3"]
     assert first.url == "https://www.themoviedb.org/movie/1"
+    assert first.image_url == "https://image.tmdb.org/t/p/w500/poster1.jpg"
+    assert first.image_source["source_id"] == "TMDB:movie:1:poster"
 
     assert Enum.map(first.facts, & &1["metric"]) == [
              "TMDB user rating",

@@ -74,6 +74,20 @@ defmodule AwardsVoter.Context.TmdbAchievements do
               else: []
             )
 
+        {image_url, sourced_image, image_warning} = poster(details, common, medium, id)
+
+        note =
+          Enum.join(
+            Enum.reject(
+              [
+                "Verify the candidate and figures; TMDB does not identify a currency or region in these API fields.",
+                image_warning
+              ],
+              &is_nil/1
+            ),
+            " "
+          )
+
         if is_nil(date) or is_binary(date) do
           {:ok,
            %{
@@ -81,8 +95,9 @@ defmodule AwardsVoter.Context.TmdbAchievements do
              description: date,
              url: url,
              facts: facts,
-             note:
-               "Verify the candidate and figures; TMDB does not identify a currency or region in these API fields."
+             image_url: image_url,
+             image_source: sourced_image,
+             note: note
            }}
         else
           {:error, "TMDB returned an invalid release date."}
@@ -92,6 +107,31 @@ defmodule AwardsVoter.Context.TmdbAchievements do
         {:error, "TMDB returned a candidate without a title."}
     end
   end
+
+  defp poster(%{"poster_path" => poster_path}, common, medium, id)
+       when is_binary(poster_path) do
+    if Regex.match?(~r{^/[A-Za-z0-9_.-]+\.(jpg|jpeg|png)$}u, poster_path) do
+      url = "https://image.tmdb.org/t/p/w500" <> poster_path
+
+      source =
+        Map.merge(common, %{
+          "source_id" => "TMDB:#{medium}:#{id}:poster",
+          "image_url" => url,
+          "attribution" => "TMDB poster"
+        })
+
+      {url, source, nil}
+    else
+      {nil, nil, "TMDB returned invalid poster metadata."}
+    end
+  end
+
+  defp poster(%{"poster_path" => nil}, _common, _medium, _id), do: {nil, nil, nil}
+
+  defp poster(%{"poster_path" => _poster_path}, _common, _medium, _id),
+    do: {nil, nil, "TMDB returned invalid poster metadata."}
+
+  defp poster(_details, _common, _medium, _id), do: {nil, nil, nil}
 
   defp rating(%{"vote_average" => rating, "vote_count" => count}, common, medium, id)
        when is_number(rating) and rating >= 0 and rating <= 10 and is_integer(count) and count > 0 do

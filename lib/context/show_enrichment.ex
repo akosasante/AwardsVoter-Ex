@@ -855,28 +855,64 @@ defmodule AwardsVoter.Context.ShowEnrichment do
         }
       end)
 
-    achievements =
-      case Map.get(result, :achievement) do
-        achievements when is_list(achievements) ->
-          achievements
-          |> Enum.flat_map(& &1.facts)
-          |> Enum.with_index()
-          |> Enum.map(fn {fact, index} ->
-            %{
-              key: "contestant:#{id}:achievement:#{index}",
-              choice: "1",
-              category_id: category.id,
-              contestant_id: id,
-              field: :sourced_achievement,
-              value: fact
-            }
-          end)
+    achievements = achievement_choices(result, category, id)
+    images = image_choices(result, category, id)
 
-        _ ->
-          []
-      end
+    wiki ++ music ++ players ++ trailers ++ achievements ++ images
+  end
 
-    wiki ++ music ++ players ++ trailers ++ achievements
+  defp achievement_choices(result, category, id) do
+    case Map.get(result, :achievement) do
+      achievements when is_list(achievements) ->
+        achievements
+        |> Enum.flat_map(& &1.facts)
+        |> Enum.with_index()
+        |> Enum.map(fn {fact, index} ->
+          %{
+            key: "contestant:#{id}:achievement:#{index}",
+            choice: "1",
+            category_id: category.id,
+            contestant_id: id,
+            field: :sourced_achievement,
+            value: fact
+          }
+        end)
+
+      _ ->
+        []
+    end
+  end
+
+  defp image_choices(result, category, id) do
+    case Map.get(result, :achievement) do
+      achievements when is_list(achievements) ->
+        achievements
+        |> Enum.with_index()
+        |> Enum.flat_map(&image_choice(&1, category, id))
+
+      _ ->
+        []
+    end
+  end
+
+  defp image_choice({candidate, index}, category, id) do
+    url = Map.get(candidate, :image_url)
+    source = Map.get(candidate, :image_source)
+
+    if is_binary(url) and is_map(source) do
+      [
+        %{
+          key: "contestant:#{id}:image",
+          choice: Integer.to_string(index),
+          category_id: category.id,
+          contestant_id: id,
+          field: :sourced_image,
+          value: %{image_url: url, sourced_image: source}
+        }
+      ]
+    else
+      []
+    end
   end
 
   defp apply_suggestion(category, %{category_id: id}) when category.id != id, do: category
@@ -911,6 +947,21 @@ defmodule AwardsVoter.Context.ShowEnrichment do
       Enum.map(category.contestants, fn contestant ->
         if contestant.id == id,
           do: %{contestant | music_url: value, music_label: label},
+          else: contestant
+      end)
+
+    %{category | contestants: contestants}
+  end
+
+  defp apply_suggestion(category, %{
+         contestant_id: id,
+         field: :sourced_image,
+         value: %{image_url: image_url, sourced_image: source}
+       }) do
+    contestants =
+      Enum.map(category.contestants, fn contestant ->
+        if contestant.id == id,
+          do: %{contestant | image_url: image_url, sourced_image: source},
           else: contestant
       end)
 

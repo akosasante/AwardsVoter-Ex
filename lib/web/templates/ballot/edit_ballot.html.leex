@@ -44,13 +44,24 @@
             <%= for contestant <- @current_category.contestants do %>
                 <div phx-click="update_vote" phx-value-vote="<%= contestant.name %>" class="cursor-pointer flex flex-col md:flex-row mb-4 bg-white rounded justify-center items-center <%= if matching_contestant?(@vote_map, @current_category, contestant) do %> bg-yellow-200 <% end %>">
                     <aside class="mr-6 ml-2">
-                        <img src="<%= contestant.image_url %>" class="object-cover" style="height: 150px;">
+                        <%= if url = sourced_image_url(contestant) do %>
+                        <div class="h-[150px] w-[120px] flex items-center justify-center bg-white">
+                            <img src="<%= url %>" alt="<%= contestant.name %> cover or poster" loading="lazy" class="max-h-[150px] max-w-[120px] object-contain">
+                        </div>
+                        <% else %>
+                        <div class="h-[150px] w-[120px]"></div>
+                        <% end %>
                     </aside>
                     <section class="flex-1 mx-2 md:mx-6 my-4">
                         <p class="md:text-center font-bold"><%= contestant.name %></p>
                         <%= if contestant.description do %><p class="mt-2 hidden md:block"><%= contestant.description %></p><% end %>
                         <%= if contestant.billboard_stats do %><p class="mt-2"><strong>Achievements:</strong> <%= contestant.billboard_stats %></p><% end %>
                         <%= if url = metacritic_url(contestant.metacritic_url) do %><p class="mt-2"><a href="<%= url %>" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">Open Metacritic</a></p><% end %>
+                        <%= if contestant.sourced_image do %>
+                        <%= if url = achievement_url(contestant.sourced_image["source_url"]) do %>
+                        <p class="mt-2 text-sm">Image source: <a href="<%= url %>" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline"><%= contestant.sourced_image["attribution"] || contestant.sourced_image["provider"] %></a><%= if contestant.sourced_image["retrieved_at"], do: ", retrieved #{contestant.sourced_image["retrieved_at"]}" %></p>
+                        <% end %>
+                        <% end %>
                     </section>
                     <aside class="hidden md:flex flex-col justify-around self-stretch ml-auto p-4 bg-yellow-100">
                         <%= if contestant.youtube_url do %>

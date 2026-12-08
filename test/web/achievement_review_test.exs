@@ -38,6 +38,15 @@ defmodule AwardsVoter.Web.AchievementReviewTest do
            description: "2020",
            url: "https://www.themoviedb.org/movie/#{id}",
            note: nil,
+           image_url: "https://image.tmdb.org/t/p/w500/poster#{id}.jpg",
+           image_source: %{
+             "provider" => "TMDB",
+             "source_id" => "TMDB:movie:#{id}:poster",
+             "source_url" => "https://www.themoviedb.org/movie/#{id}",
+             "image_url" => "https://image.tmdb.org/t/p/w500/poster#{id}.jpg",
+             "retrieved_at" => "2026-12-07T00:00:00Z",
+             "attribution" => "TMDB poster"
+           },
            facts: [
              %{
                "provider" => "TMDB",
@@ -77,8 +86,16 @@ defmodule AwardsVoter.Web.AchievementReviewTest do
 
   defmodule FilmWithRevenue do
     def fetch(_title, :movie) do
-      {:ok, [%{name: "Film", url: "https://www.themoviedb.org/movie/1", description: nil,
-               note: nil, facts: [%{"provider" => "TMDB", "metric" => "Reported revenue"}]}]}
+      {:ok,
+       [
+         %{
+           name: "Film",
+           url: "https://www.themoviedb.org/movie/1",
+           description: nil,
+           note: nil,
+           facts: [%{"provider" => "TMDB", "metric" => "Reported revenue"}]
+         }
+       ]}
     end
   end
 
@@ -92,39 +109,79 @@ defmodule AwardsVoter.Web.AchievementReviewTest do
 
   defmodule GameProvider do
     def fetch(_title) do
-      {:ok, [%{name: "Example game", description: "2020 - PC",
-        url: "https://www.igdb.com/games/example-game", note: "IGDB critic ratings are not Metacritic scores.",
-        facts: [%{"provider" => "IGDB", "metric" => "IGDB critic rating", "value" => "90/100 (5 ratings)",
-          "source_url" => "https://www.igdb.com/games/example-game", "source_id" => "IGDB:game:7:aggregated_rating",
-          "retrieved_at" => "2026-12-07T00:00:00Z"}]}]}
+      {:ok,
+       [
+         %{
+           name: "Example game",
+           description: "2020 - PC",
+           url: "https://www.igdb.com/games/example-game",
+           note: "IGDB critic ratings are not Metacritic scores.",
+           facts: [
+             %{
+               "provider" => "IGDB",
+               "metric" => "IGDB critic rating",
+               "value" => "90/100 (5 ratings)",
+               "source_url" => "https://www.igdb.com/games/example-game",
+               "source_id" => "IGDB:game:7:aggregated_rating",
+               "retrieved_at" => "2026-12-07T00:00:00Z"
+             }
+           ]
+         }
+       ]}
     end
   end
 
   setup %{conn: conn} do
     Application.put_env(:awards_voter, :wikidata_achievements, Provider)
     Application.put_env(:awards_voter, :wikipedia_box_office, WikiBoxProvider)
+
     on_exit(fn ->
       Application.delete_env(:awards_voter, :wikidata_achievements)
       Application.delete_env(:awards_voter, :wikipedia_box_office)
     end)
+
     nominee = build(:contestant, wiki_url: "https://en.wikipedia.org/wiki/Example_film")
     category = %{build(:category) | contestants: [nominee]}
     show = build(:show, air_datetime: nil, categories: [category])
     :ok = ShowTable.save([{show.id, show}])
-    conn = put_req_header(conn, "authorization", Plug.BasicAuth.encode_basic_auth("test-admin", "test-password"))
+
+    conn =
+      put_req_header(
+        conn,
+        "authorization",
+        Plug.BasicAuth.encode_basic_auth("test-admin", "test-password")
+      )
+
     %{conn: conn, show: show, nominee: nominee, category: category}
   end
 
-  test "explicitly approved facts appear in preview and can be removed", %{conn: conn, show: show, nominee: nominee, category: category} do
+  test "explicitly approved facts appear in preview and can be removed", %{
+    conn: conn,
+    show: show,
+    nominee: nominee,
+    category: category
+  } do
     {:ok, view, _} = live(conn, "/admin/shows/#{show.id}/details")
-    view |> form("form[phx-submit='fetch']", %{source: "wikidata-awards", scope: "show"}) |> render_submit()
+
+    view
+    |> form("form[phx-submit='fetch']", %{source: "wikidata-awards", scope: "show"})
+    |> render_submit()
+
     assert render_async(view) =~ "Example film"
-    assert has_element?(view, "input[name='selection[contestant:#{nominee.id}:achievement:0]']:not(:checked)")
+
+    assert has_element?(
+             view,
+             "input[name='selection[contestant:#{nominee.id}:achievement:0]']:not(:checked)"
+           )
+
     refute ShowTable.get(show.id) |> hd_nominee() |> Map.get(:sourced_achievements) != []
 
     view
-    |> form("#details-review", %{"selection" => %{"contestant:#{nominee.id}:achievement:0" => "1"}})
+    |> form("#details-review", %{
+      "selection" => %{"contestant:#{nominee.id}:achievement:0" => "1"}
+    })
     |> render_submit()
+
     assert_redirect(view, "/admin/shows/#{show.id}")
 
     saved = ShowTable.get(show.id) |> hd_nominee()
@@ -134,7 +191,11 @@ defmodule AwardsVoter.Web.AchievementReviewTest do
     {:ok, preview, html} = live(conn, "/admin/shows/#{show.id}/preview")
     assert html =~ "Award received: Best Film"
     assert has_element?(preview, "a[href='https://www.wikidata.org/wiki/Q1']")
-    refute has_element?(preview, "[phx-click='update_vote'] a[href='https://www.wikidata.org/wiki/Q1']")
+
+    refute has_element?(
+             preview,
+             "[phx-click='update_vote'] a[href='https://www.wikidata.org/wiki/Q1']"
+           )
 
     {:ok, editor, _} = live(conn, "/admin/shows/#{show.id}/edit")
     render_click(editor, "show_category", %{"category" => category.name})
@@ -145,38 +206,101 @@ defmodule AwardsVoter.Web.AchievementReviewTest do
     assert ShowTable.get(show.id) |> hd_nominee() |> Map.get(:sourced_achievements) == []
   end
 
-  test "only the selected candidate's TMDB fact is saved", %{conn: conn, show: show, nominee: nominee} do
+  test "only the selected candidate's TMDB fact is saved", %{
+    conn: conn,
+    show: show,
+    nominee: nominee
+  } do
     Application.put_env(:awards_voter, :tmdb_achievements, FilmProvider)
     on_exit(fn -> Application.delete_env(:awards_voter, :tmdb_achievements) end)
 
     {:ok, view, _} = live(conn, "/admin/shows/#{show.id}/details")
-    view |> form("form[phx-submit='fetch']", %{source: "tmdb-movie", scope: "show"}) |> render_submit()
-    assert render_async(view) =~ "Film 2"
-    assert has_element?(view, "input[name='selection[contestant:#{nominee.id}:achievement:1]']:not(:checked)")
 
     view
-    |> form("#details-review", %{"selection" => %{"contestant:#{nominee.id}:achievement:1" => "1"}})
+    |> form("form[phx-submit='fetch']", %{source: "tmdb-movie", scope: "show"})
     |> render_submit()
+
+    assert render_async(view) =~ "Film 2"
+
+    assert has_element?(
+             view,
+             "input[name='selection[contestant:#{nominee.id}:achievement:1]']:not(:checked)"
+           )
+
+    view
+    |> form("#details-review", %{
+      "selection" => %{"contestant:#{nominee.id}:achievement:1" => "1"}
+    })
+    |> render_submit()
+
     assert_redirect(view, "/admin/shows/#{show.id}")
-    assert [%{"source_id" => "TMDB:movie:2:rating"}] = ShowTable.get(show.id) |> hd_nominee() |> Map.get(:sourced_achievements)
+
+    assert [%{"source_id" => "TMDB:movie:2:rating"}] =
+             ShowTable.get(show.id) |> hd_nominee() |> Map.get(:sourced_achievements)
 
     {:ok, preview, html} = live(conn, "/admin/shows/#{show.id}/preview")
     assert html =~ "TMDB user rating: 2/10"
     assert has_element?(preview, "a[href='https://www.themoviedb.org/movie/2']")
   end
 
-  test "missing TMDB revenue offers an independently approved Wikipedia fallback", %{conn: conn, show: show, nominee: nominee} do
+  test "an image can be approved independently and facts remain unchanged", %{
+    conn: conn,
+    show: show,
+    nominee: nominee
+  } do
     Application.put_env(:awards_voter, :tmdb_achievements, FilmProvider)
     on_exit(fn -> Application.delete_env(:awards_voter, :tmdb_achievements) end)
 
     {:ok, view, _} = live(conn, "/admin/shows/#{show.id}/details")
-    view |> form("form[phx-submit='fetch']", %{source: "tmdb-movie", scope: "show"}) |> render_submit()
-    assert render_async(view) =~ "Wikipedia fallback"
-    assert has_element?(view, "input[name='selection[contestant:#{nominee.id}:achievement:2]']:not(:checked)")
 
     view
-    |> form("#details-review", %{"selection" => %{"contestant:#{nominee.id}:achievement:2" => "1"}})
+    |> form("form[phx-submit='fetch']", %{source: "tmdb-movie", scope: "show"})
     |> render_submit()
+
+    assert render_async(view) =~ "Keep current image"
+
+    view
+    |> form("#details-review", %{"selection" => %{"contestant:#{nominee.id}:image" => "1"}})
+    |> render_submit()
+
+    assert_redirect(view, "/admin/shows/#{show.id}")
+    saved = ShowTable.get(show.id) |> hd_nominee()
+    assert saved.image_url == "https://image.tmdb.org/t/p/w500/poster2.jpg"
+    assert saved.sourced_image["source_id"] == "TMDB:movie:2:poster"
+    assert saved.sourced_achievements == nominee.sourced_achievements
+
+    {:ok, preview, html} = live(conn, "/admin/shows/#{show.id}/preview")
+    assert html =~ "https://image.tmdb.org/t/p/w500/poster2.jpg"
+    assert has_element?(preview, "a[href='https://www.themoviedb.org/movie/2']")
+  end
+
+  test "missing TMDB revenue offers an independently approved Wikipedia fallback", %{
+    conn: conn,
+    show: show,
+    nominee: nominee
+  } do
+    Application.put_env(:awards_voter, :tmdb_achievements, FilmProvider)
+    on_exit(fn -> Application.delete_env(:awards_voter, :tmdb_achievements) end)
+
+    {:ok, view, _} = live(conn, "/admin/shows/#{show.id}/details")
+
+    view
+    |> form("form[phx-submit='fetch']", %{source: "tmdb-movie", scope: "show"})
+    |> render_submit()
+
+    assert render_async(view) =~ "Wikipedia fallback"
+
+    assert has_element?(
+             view,
+             "input[name='selection[contestant:#{nominee.id}:achievement:2]']:not(:checked)"
+           )
+
+    view
+    |> form("#details-review", %{
+      "selection" => %{"contestant:#{nominee.id}:achievement:2" => "1"}
+    })
+    |> render_submit()
+
     assert_redirect(view, "/admin/shows/#{show.id}")
 
     {:ok, preview, html} = live(conn, "/admin/shows/#{show.id}/preview")
@@ -185,7 +309,9 @@ defmodule AwardsVoter.Web.AchievementReviewTest do
     assert has_element?(preview, "a[href='https://creativecommons.org/licenses/by-sa/4.0/']")
   end
 
-  test "fallback preserves the TMDB error and is not fetched when revenue is available", %{show: show} do
+  test "fallback preserves the TMDB error and is not fetched when revenue is available", %{
+    show: show
+  } do
     alias AwardsVoter.Context.ShowEnrichment
 
     Application.put_env(:awards_voter, :tmdb_achievements, FilmWithRevenue)
@@ -207,40 +333,71 @@ defmodule AwardsVoter.Web.AchievementReviewTest do
     assert message =~ "Wikipedia is unavailable"
   end
 
-  test "manual Metacritic links are validated and shown in preview", %{conn: conn, show: show, nominee: nominee, category: category} do
+  test "manual Metacritic links are validated and shown in preview", %{
+    conn: conn,
+    show: show,
+    nominee: nominee,
+    category: category
+  } do
     {:ok, editor, _} = live(conn, "/admin/shows/#{show.id}/edit")
     render_click(editor, "show_category", %{"category" => category.name})
     render_click(editor, "show_contestant", %{"contestant" => nominee.name})
 
     editor
-    |> form("form[phx-submit='save_contestant_details']", %{"contestant" => %{"metacritic_url" => "https://evil.test/"}})
+    |> form("form[phx-submit='save_contestant_details']", %{
+      "contestant" => %{"metacritic_url" => "https://evil.test/"}
+    })
     |> render_submit()
+
     assert render(editor) =~ "Enter a valid Metacritic HTTPS URL."
 
     editor
-    |> form("form[phx-submit='save_contestant_details']", %{"contestant" => %{"metacritic_url" => "https://www.metacritic.com/movie/example/"}})
+    |> form("form[phx-submit='save_contestant_details']", %{
+      "contestant" => %{"metacritic_url" => "https://www.metacritic.com/movie/example/"}
+    })
     |> render_submit()
+
     render_click(editor, "submit_save", %{})
     assert_redirect(editor, "/admin/shows/#{show.id}")
-    assert ShowTable.get(show.id) |> hd_nominee() |> Map.get(:metacritic_url) == "https://www.metacritic.com/movie/example/"
+
+    assert ShowTable.get(show.id) |> hd_nominee() |> Map.get(:metacritic_url) ==
+             "https://www.metacritic.com/movie/example/"
+
     {:ok, preview, _} = live(conn, "/admin/shows/#{show.id}/preview")
     assert has_element?(preview, "a[href='https://www.metacritic.com/movie/example/']")
   end
 
-  test "IGDB ratings require approval and are attributed in preview", %{conn: conn, show: show, nominee: nominee} do
+  test "IGDB ratings require approval and are attributed in preview", %{
+    conn: conn,
+    show: show,
+    nominee: nominee
+  } do
     Application.put_env(:awards_voter, :igdb_achievements, GameProvider)
     on_exit(fn -> Application.delete_env(:awards_voter, :igdb_achievements) end)
 
     {:ok, view, _} = live(conn, "/admin/shows/#{show.id}/details")
-    view |> form("form[phx-submit='fetch']", %{source: "igdb-games", scope: "show"}) |> render_submit()
-    assert render_async(view) =~ "not Metacritic"
-    assert has_element?(view, "input[name='selection[contestant:#{nominee.id}:achievement:0]']:not(:checked)")
 
     view
-    |> form("#details-review", %{"selection" => %{"contestant:#{nominee.id}:achievement:0" => "1"}})
+    |> form("form[phx-submit='fetch']", %{source: "igdb-games", scope: "show"})
     |> render_submit()
+
+    assert render_async(view) =~ "not Metacritic"
+
+    assert has_element?(
+             view,
+             "input[name='selection[contestant:#{nominee.id}:achievement:0]']:not(:checked)"
+           )
+
+    view
+    |> form("#details-review", %{
+      "selection" => %{"contestant:#{nominee.id}:achievement:0" => "1"}
+    })
+    |> render_submit()
+
     assert_redirect(view, "/admin/shows/#{show.id}")
-    assert [%{"provider" => "IGDB"}] = ShowTable.get(show.id) |> hd_nominee() |> Map.get(:sourced_achievements)
+
+    assert [%{"provider" => "IGDB"}] =
+             ShowTable.get(show.id) |> hd_nominee() |> Map.get(:sourced_achievements)
 
     {:ok, preview, html} = live(conn, "/admin/shows/#{show.id}/preview")
     assert html =~ "IGDB critic rating: 90/100"

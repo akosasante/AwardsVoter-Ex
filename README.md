@@ -121,13 +121,15 @@ To reuse a category description, assign the same award-show family to the
 current and earlier shows in **Edit Show**, apply the details, and save each
 show. Only exact category names are matched; conflicting earlier descriptions
 are offered as alternatives. A review must be fetched again if the show
-changes before saving. Images and AI-generated descriptions are not yet fetched by this workflow.
+changes before saving. AI-generated descriptions are not fetched by this workflow.
 
 **Fetch details** also offers Wikidata award and nomination suggestions for
 nominees with saved English Wikipedia links. Film and TV statistics require a
 TMDB API read access token in `TMDB_ACCESS_TOKEN`; TMDB access is subject to
 its terms and non-commercial restrictions. Searches return up to three
-candidates per nominee. Verify the identity and select each fact explicitly.
+candidates per nominee. TMDB movie and TV candidates may include a poster,
+reviewed separately from the facts. Verify the identity and select each fact
+or image explicitly. No poster is selected by default.
 Up to ten nominees are fetched per request. TMDB film budget and revenue
 figures do not specify currency or region in these API fields. Existing manual
 achievements are preserved. To refresh a saved fact, remove it in the nominee
@@ -154,7 +156,8 @@ If a full nominee name finds no games, one additional search omits trailing
 studio/publisher credits separated by a spaced dash. For performance entries
 in the form "Actor as Character – Game", it searches the game instead.
 Fallback results are labeled and still require individual approval; saved
-nominee names are not changed.
+nominee names are not changed. IGDB candidates may include a game cover,
+reviewed separately and not selected by default.
 IGDB requests are serialized across app instances sharing this database and
 paced below the provider's four-requests-per-second limit. Other applications
 sharing the same credentials are not coordinated; quota errors are shown.

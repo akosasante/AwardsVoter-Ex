@@ -28,6 +28,7 @@ defmodule AwardsVoter.Context.IgdbAchievementsTest do
              "url" => "https://www.igdb.com/games/game",
              "first_release_date" => 1_577_836_800,
              "platforms" => [%{"name" => "PC"}],
+             "cover" => %{"image_id" => "co1abc"},
              "rating" => 88.25,
              "rating_count" => 10,
              "aggregated_rating" => 91.0,
@@ -45,6 +46,11 @@ defmodule AwardsVoter.Context.IgdbAchievementsTest do
 
     assert candidate.description == "2020-01-01 · PC"
     assert candidate.note =~ "not Metacritic"
+
+    assert candidate.image_url ==
+             "https://images.igdb.com/igdb/image/upload/t_cover_big/co1abc.jpg"
+
+    assert candidate.image_source["source_id"] == "IGDB:game:7:cover"
     assert Enum.map(candidate.facts, & &1["metric"]) == ["IGDB user rating", "IGDB critic rating"]
 
     assert Enum.map(candidate.facts, & &1["value"]) == [

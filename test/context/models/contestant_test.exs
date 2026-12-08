@@ -43,6 +43,43 @@ defmodule AwardsVoter.Context.Models.ContestantTest do
                }
       end
     end
+
+    test "validates sourced image metadata and rejects unsupported image URLs" do
+      image = %{
+        "provider" => "TMDB",
+        "source_id" => "TMDB:movie:1:poster",
+        "source_url" => "https://www.themoviedb.org/movie/1",
+        "image_url" => "https://image.tmdb.org/t/p/w500/poster.jpg",
+        "retrieved_at" => "2026-12-07T00:00:00Z",
+        "attribution" => "TMDB poster"
+      }
+
+      assert Contestant.changeset(%Contestant{}, %{name: "Film", sourced_image: image}).valid?
+
+      for invalid <- [
+            Map.put(image, "provider", "Other"),
+            Map.put(image, "image_url", "http://image.tmdb.org/t/p/w500/poster.jpg"),
+            Map.put(image, "image_url", "https://evil.test/poster.jpg")
+          ] do
+        cs = Contestant.changeset(%Contestant{}, %{name: "Film", sourced_image: invalid})
+        refute cs.valid?
+      end
+
+      contestant = %Contestant{
+        name: "Film",
+        image_url: "https://old.test/image.jpg",
+        sourced_image: image
+      }
+
+      assert {:ok, changed} =
+               Contestant.update(contestant, %{image_url: "https://manual.test/image.jpg"})
+
+      assert changed.sourced_image == nil
+
+      assert {:ok, cleared} = Contestant.update(contestant, %{image_url: ""})
+      assert cleared.image_url == nil
+      assert cleared.sourced_image == nil
+    end
   end
 
   describe "Contestant.create/2" do
