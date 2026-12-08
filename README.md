@@ -69,10 +69,17 @@ after the limit, fetch again or use a smaller scope; fetching again discards
 the current review. Google imposes its own daily quota. Set the key as a
 Gigalixir environment variable for production; do not commit or share it.
 
-On a show's admin page, search categories and expand a category to see its
-nominees and winner controls. The overview shows a read-only **Voting: Enabled**
-or **Voting: Disabled** badge; change that setting in **Edit Show**. Description
-and attribution URLs are clickable. In **Edit Show**, select a category and nominee
+On a show's admin page, search and expand categories to see nominees and winner
+controls. **Preview ballot** opens the saved show in an admin-only ballot:
+selections and the preview summary are temporary and never counted or saved.
+Wikipedia can open in a modal, with a link if the page cannot be embedded.
+
+Publication and voting are separate settings in **Edit Show**. New shows start
+unpublished. Published shows appear on the home page; when voting is disabled,
+their existing ballots and scoreboards remain readable but votes cannot be
+created or changed. Unpublished shows are not available through public links.
+Existing shows retain their previous home-page visibility after the publication
+migration. Description and attribution URLs are clickable. In **Edit Show**, select a category and nominee
 to edit; apply each form's changes, then use **Save show** to persist them.
 Switching sections or leaving with unapplied changes prompts for confirmation.
 
@@ -114,8 +121,43 @@ To reuse a category description, assign the same award-show family to the
 current and earlier shows in **Edit Show**, apply the details, and save each
 show. Only exact category names are matched; conflicting earlier descriptions
 are offered as alternatives. A review must be fetched again if the show
-changes before saving. Images, sourced achievements, and AI-generated
-descriptions are not yet fetched by this workflow.
+changes before saving. Images and AI-generated descriptions are not yet fetched by this workflow.
+
+**Fetch details** also offers Wikidata award and nomination suggestions for
+nominees with saved English Wikipedia links. Film and TV statistics require a
+TMDB API read access token in `TMDB_ACCESS_TOKEN`; TMDB access is subject to
+its terms and non-commercial restrictions. Searches return up to three
+candidates per nominee. Verify the identity and select each fact explicitly.
+Up to ten nominees are fetched per request. TMDB film budget and revenue
+figures do not specify currency or region in these API fields. Existing manual
+achievements are preserved. To refresh a saved fact, remove it in the nominee
+editor and approve a newly fetched suggestion.
+
+If a film candidate has no TMDB revenue, or TMDB is unavailable, the app also
+checks the nominee's saved English Wikipedia article for a box-office figure.
+Review the article identity and citations before approving it. Published
+Wikipedia text links to the retrieved revision and its CC BY-SA 4.0 license.
+If neither source has a usable figure, check sources manually. Metacritic is
+not fetched automatically; a nominee's Metacritic URL can be entered in
+**Edit Show** and is shown as a link. Automated Metacritic access and
+box-office coverage have not been verified.
+
+For **Game ratings (IGDB)**, register a confidential Twitch developer
+application and set `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` in the server
+environment. Never commit or share the secret. IGDB permits non-commercial use
+and its [FAQ](https://api-docs.igdb.com/#business-related-faq) permits storing
+and serving its data. Searches return up to five candidates with release dates
+and platforms where available. IGDB user and critic ratings are separate;
+critic ratings are not Metacritic scores. The app obtains and revokes an app
+access token for each search and does not access visitors' Twitch accounts.
+If a full nominee name finds no games, one additional search omits trailing
+studio/publisher credits separated by a spaced dash. For performance entries
+in the form "Actor as Character – Game", it searches the game instead.
+Fallback results are labeled and still require individual approval; saved
+nominee names are not changed.
+IGDB requests are serialized across app instances sharing this database and
+paced below the provider's four-requests-per-second limit. Other applications
+sharing the same credentials are not coordinated; quota errors are shown.
 
 The importer links to Wikipedia and records attribution and retrieval time in
 the show description. Wikipedia's layout or nominations may change, so the

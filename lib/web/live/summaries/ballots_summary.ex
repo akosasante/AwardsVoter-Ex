@@ -1,5 +1,6 @@
 defmodule AwardsVoter.Web.BallotsSummary do
   use AwardsVoter.Web, :live_view
+  on_mount {AwardsVoter.Web.PublicShowAccess, :read}
 
   alias AwardsVoter.Context.Admin
   alias AwardsVoter.Context.Ballots

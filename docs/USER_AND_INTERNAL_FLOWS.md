@@ -84,8 +84,9 @@ flowchart TD
     Closed --> View
 ```
 
-- The home page lists shows whose `voting_enabled?` flag is true. It also
-  links to each show's scoreboard.
+- The home page lists published shows and links to their scoreboards. Published
+  shows with voting disabled are read-only; unpublished shows are unavailable
+  through public URLs. Admins can preview saved shows without saving votes.
 - The ballot form uses Firebase email/password authentication in the browser.
   The resulting user ID and show ID are used to find an existing ballot; if
   none is found, the application creates one. An optional ballot name is used

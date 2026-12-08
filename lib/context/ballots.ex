@@ -6,6 +6,10 @@ defmodule AwardsVoter.Context.Ballots do
   alias AwardsVoter.Context.Models.Vote
   alias AwardsVoter.Context.Models.Ballot
   alias AwardsVoter.Context.Tables.BallotTable
+  alias AwardsVoter.Context.Tables.ShowTable
+  alias AwardsVoter.Context.Models.Show
+  alias AwardsVoter.Repo
+  import Ecto.Query
 
   defdelegate vote_changeset(vote), to: Vote, as: :to_changeset
   defdelegate ballot_changeset(ballot), to: Ballot, as: :to_changeset
@@ -31,6 +35,18 @@ defmodule AwardsVoter.Context.Ballots do
 
   def save_ballot(%Ballot{} = existing_ballot) do
     BallotTable.save([{existing_ballot.id, existing_ballot}])
+  end
+
+  def with_open_show(show_id, callback) do
+    Repo.transaction(fn ->
+      case Repo.one(from show in ShowTable, where: show.id == ^show_id, lock: "FOR UPDATE") do
+        %ShowTable{data: %Show{published?: true, voting_enabled?: true} = show} ->
+          callback.(show)
+
+        _ ->
+          Repo.rollback(:voting_unavailable)
+      end
+    end)
   end
 
   def find_ballot_by_voter_and_show(voter_name, show_id) do

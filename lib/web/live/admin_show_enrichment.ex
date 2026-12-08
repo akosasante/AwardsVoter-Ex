@@ -8,7 +8,10 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
   def mount(%{"id" => id} = params, _session, socket) do
     case Admin.get_show_by_id(id) do
       %Show{} = show ->
-        sources = Map.merge(NominationImport.sources(), ShowEnrichment.trailer_sources())
+        sources =
+          NominationImport.sources()
+          |> Map.merge(ShowEnrichment.trailer_sources())
+          |> Map.merge(ShowEnrichment.achievement_sources())
 
         {:ok,
          assign(socket,
@@ -70,6 +73,13 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
       <%= if @preview do %>
         <div class="mt-6">
           <h2 class="text-xl font-bold">Review suggestions</h2>
+          <%= if Map.get(@preview.source, :type) == :achievement do %>
+            <p>Provider results may be incomplete or incorrect. Check that each linked candidate is the correct nominee and explicitly select each fact to save.</p>
+            <p class="mt-2">Up to 10 nominees are fetched at a time; choose a smaller scope to continue. <%= case @preview.source.provider do %><% :wikidata -> %>Wikidata requires a saved English Wikipedia link.<% :igdb -> %>IGDB returns up to five candidates per nominee.<% _ -> %>TMDB returns up to three candidates per nominee.<% end %></p>
+            <%= if @preview.source.provider == :tmdb_movie do %>
+              <p class="mt-2">When a TMDB candidate lacks revenue, the saved English Wikipedia article is checked as a fallback. Verify the article matches the film. Metacritic is not an automatic box-office source; <a href="https://www.metacritic.com/" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">open Metacritic</a> to check it manually.</p>
+            <% end %>
+          <% else %>
           <%= if Map.get(@preview.source, :type) == :trailer do %>
             <p>Source: YouTube. Search results may not be official trailers or match the nominee; review each video before selecting it.</p>
             <p class="mt-2">Up to 10 new YouTube searches per fetch. Successful results are cached for up to 24 hours or until the server restarts.</p>
@@ -85,6 +95,7 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
             <p role="alert" class="mt-2 text-red-700">{@preview.music_state.provider_message}</p>
           <% end %>
           <% end %>
+          <% end %>
         </div>
         <form id="details-review" phx-submit="save" phx-hook="CategorySearch" class="mt-4">
           <fieldset disabled={@loading}>
@@ -94,7 +105,7 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
             <details id={"review-category-#{result.category.id}"} data-category-name={result.category.name} class="bg-white border border-gray-300 rounded-lg mb-3" open={length(@preview.categories) == 1}>
               <summary class="cursor-pointer font-bold text-lg p-4">{result.category.name}</summary>
               <div class="border-t border-gray-200 p-4">
-                <%= if Map.get(@preview.source, :type) != :trailer do %>
+                <%= if Map.get(@preview.source, :type) not in [:trailer, :achievement] do %>
                 <%= if result.source_missing do %><p class="text-red-700">This category was not uniquely matched on the source page.</p><% end %>
                 <h3 class="font-bold mt-3">Category description</h3>
                 <p class="text-sm">Current: {display(result.category.description)}</p>
@@ -117,6 +128,21 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
                   <div id={"review-nominee-#{result.category.id}-#{nominee.contestant.id}"} class="border-t border-gray-200 mt-4 pt-4">
                     <h3 class="font-bold">{nominee.contestant.name}</h3>
                     <%= if nominee.error do %><p class="text-red-700 text-sm">{nominee.error}</p><% end %>
+                    <%= if Map.get(@preview.source, :type) == :achievement do %>
+                      <%= if nominee.achievement do %>
+                        <%= for candidate <- nominee.achievement do %>
+                          <p class="text-sm mt-2">Candidate: <a href={candidate.url} target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">{candidate.name}</a><%= if candidate.description, do: " — #{candidate.description}" %></p>
+                          <%= if candidate.note && candidate.note != "" do %><p role="status">{candidate.note}</p><% end %>
+                          <%= if candidate.facts == [] do %><p>No supported facts found for this candidate.</p><% end %>
+                        <% end %>
+                        <%= for {{candidate, fact}, index} <- Enum.with_index(Enum.flat_map(nominee.achievement, fn candidate -> Enum.map(candidate.facts, &{candidate, &1}) end)) do %>
+                          <label class="block mt-2">
+                            <input type="checkbox" name={"selection[contestant:#{nominee.contestant.id}:achievement:#{index}]"} value="1" />
+                            {candidate.name} — {fact["metric"]}: {fact["value"]}
+                          </label>
+                        <% end %>
+                      <% end %>
+                    <% else %>
                     <%= if Map.get(@preview.source, :type) == :trailer do %>
                       <p class="text-sm mt-3">Current YouTube URL: {display(nominee.contestant.youtube_url)}</p>
                       <%= for {candidate, index} <- Enum.with_index(nominee.trailers) do %>
@@ -165,6 +191,7 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
                     <% end %>
                     <%= if Enum.any?(nominee.music, &match?({:ok, _}, MusicSearch.player_url(&1.url))) do %>
                       <label class="block mt-2"><input type="radio" name={"selection[contestant:#{nominee.contestant.id}:embed_url]"} value="" checked={selected_music?(@review_selections, "contestant:#{nominee.contestant.id}:embed_url", "", true)} /> Keep current music player</label>
+                    <% end %>
                     <% end %>
                     <% end %>
                   </div>

@@ -1,9 +1,31 @@
+<%= if @preview do %>
+    <div role="status" class="p-4 bg-yellow-100 text-left">
+        <strong>Admin ballot preview</strong> — selections are temporary and will not be saved or counted.
+        <a class="text-blue-700 underline ml-3" href="/admin/shows/<%= @show.id %>">Back to show</a>
+    </div>
+<% end %>
+<%= if @preview_summary do %>
+    <section class="p-4 max-w-4xl mx-auto text-left">
+        <h1 class="text-2xl font-bold">Preview ballot summary</h1>
+        <p>These selections have not been saved or counted.</p>
+        <table class="w-full mt-4">
+            <thead><tr><th>Category</th><th>Selection</th></tr></thead>
+            <tbody>
+                <%= for category <- @show.categories do %>
+                    <tr><td><%= category.name %></td><td><%= Map.get(@vote_map, category.name) || "Not selected" %></td></tr>
+                <% end %>
+            </tbody>
+        </table>
+        <button type="button" phx-click="resume_preview" class="bg-yellow-500 rounded p-2 mt-4 font-bold">Return to preview</button>
+    </section>
+<% else %>
+<%= if @current_category do %>
 <section class="flex flex-row">
     <aside class="p-4 mr-4 bg-yellow-100 sticky left-0 shadow-sm flex-grow-0 flex-shrink-0 hidden md:block" style="margin-top: -15vh; shape-outside: border-box; border-top-right-radius: 50%; border-bottom-right-radius: 50%; flex-basis: 25vw">
         <ul class="break-word w-9/12 p-4 flex flex-col justify-evenly h-full">
             <%= for category <- @show.categories do %>
                 <li class="mb-1 cursor-pointer hover:text-yellow-500 text-left">
-                    <a href="<%= Routes.live_path(@socket, AwardsVoter.Web.BallotEdit, @original_ballot.id, current_category: category.name) %>" data-phx-link="patch" data-phx-link-state="push" class="<%= if category.name == @current_category.name, do: "font-bold" %>"><%= category.name %></a>
+                    <a href="<%= ballot_category_path(@socket, @preview, @show, @original_ballot, category) %>" data-phx-link="patch" data-phx-link-state="push" class="<%= if category.name == @current_category.name, do: "font-bold" %>"><%= category.name %></a>
                     <%= if !has_vote?(category, @vote_map, @original_ballot) do %><span>&nbsp <strong>*</strong></span><% end %>
                 </li>
             <% end %>
@@ -27,6 +49,8 @@
                     <section class="flex-1 mx-2 md:mx-6 my-4">
                         <p class="md:text-center font-bold"><%= contestant.name %></p>
                         <%= if contestant.description do %><p class="mt-2 hidden md:block"><%= contestant.description %></p><% end %>
+                        <%= if contestant.billboard_stats do %><p class="mt-2"><strong>Achievements:</strong> <%= contestant.billboard_stats %></p><% end %>
+                        <%= if url = metacritic_url(contestant.metacritic_url) do %><p class="mt-2"><a href="<%= url %>" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">Open Metacritic</a></p><% end %>
                     </section>
                     <aside class="hidden md:flex flex-col justify-around self-stretch ml-auto p-4 bg-yellow-100">
                         <%= if contestant.youtube_url do %>
@@ -34,8 +58,18 @@
                         <% end %>
                     </aside>
                 </div>
+                <%= for fact <- contestant.sourced_achievements || [] do %>
+                  <p class="mb-4"><%= fact["metric"] %>: <%= fact["value"] %>
+                    <%= if url = achievement_url(fact["source_url"]) do %>
+                      (<a href="<%= url %>" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline"><%= fact["provider"] %></a><%= if fact["provider"] == "Wikipedia" do %>, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">CC BY-SA 4.0</a><% end %>, retrieved <%= fact["retrieved_at"] %>)
+                    <% end %>
+                  </p>
+                <% end %>
                 <%= if url = wikipedia_link(contestant) do %>
                     <a href="<%= url %>" target="_blank" rel="noopener noreferrer" class="text-blue-700 border-b border-blue-700 font-semibold mb-4">Open Wikipedia for <%= contestant.name %></a>
+                <% end %>
+                <%= if url = wikipedia_frame_url(contestant) do %>
+                    <button type="button" phx-click="show_modal" phx-value-show_modal_type="wikipedia" phx-value-show_modal_content="<%= url %>" class="text-blue-700 border-b border-blue-700 font-semibold mb-4 text-left">View Wikipedia for <%= contestant.name %></button>
                 <% end %>
                 <%= if player = music_player(contestant) do %>
                     <button type="button" phx-click="show_modal" phx-value-show_modal_type="music" phx-value-show_modal_content="<%= player %>" class="text-blue-700 border-b border-blue-700 font-semibold mb-4 text-left">Play music preview for <%= contestant.name %></button>
@@ -46,9 +80,13 @@
              <% end %>
         </div>
         <%= if @show_modal do %>
-        <div class="modal-backdrop fixed top-0 left-0 bg-gray-200 h-screen w-screen z-50 flex justify-center items-center bg-opacity-50">
-            <img phx-click="close_modal" class="absolute top-0 right-0 h-6 cursor-pointer" style="margin: 2rem !important;" src="/images/close.svg" alt="close modal">
-            <div class="bg-white p-6">
+        <div role="dialog" aria-modal="true" aria-label="Nominee details" class="modal-backdrop fixed top-0 left-0 bg-gray-200 h-screen w-screen z-50 flex justify-center items-center bg-opacity-50">
+            <div class="bg-white p-6 max-w-full max-h-full overflow-auto">
+                <button type="button" phx-click="close_modal" class="block ml-auto mb-2 font-bold" aria-label="Close modal">Close</button>
+                <%= if @show_modal_type == "wikipedia" do %>
+                <iframe title="Wikipedia article" class="mx-auto max-w-full" width="1024" height="700" style="max-height: 70vh" src="<%= @show_modal_content %>"></iframe>
+                <a href="<%= @show_modal_content %>" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">Open article in a new tab if it does not load</a>
+                <% end %>
                 <%= if (@show_modal_type == "youtube" or @show_modal_type == "spotify" or @show_modal_type == "music") && @show_modal_content do %>
                 <iframe title="Media player" class="mx-auto max-w-full" width="840" height="473" src="<%= @show_modal_content %>" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowtransparency allowfullscreen></iframe>
                 <% end %>
@@ -64,3 +102,7 @@
         <button phx-click="submit_ballot" class="bg-yellow-500 hover:bg-yellow-400 rounded p-2 mr-2 font-bold mb-16">Submit Ballot</button>
     </main>
 </section>
+<% else %>
+    <p role="status" class="p-4">This show has no categories to display.</p>
+<% end %>
+<% end %>

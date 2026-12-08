@@ -23,8 +23,18 @@
     <% else %>
       <%= if @contestant.wiki_url do %><p class="text-red-700">Invalid Wikipedia URL; edit this nominee to correct it.</p><% end %>
     <% end %>
+    <%= if url = metacritic_url(@contestant.metacritic_url) do %>
+      <a href="<%= url %>" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">Open Metacritic</a>
+    <% end %>
     <%= if @contestant.billboard_stats do %>
     <p><strong>Achievements: </strong><%= @contestant.billboard_stats %></p>
+    <% end %>
+    <%= for fact <- @contestant.sourced_achievements || [] do %>
+      <p><%= fact["metric"] %>: <%= fact["value"] %>
+        <%= if url = achievement_url(fact["source_url"]) do %>
+          (<a href="<%= url %>" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline"><%= fact["provider"] %></a><%= if fact["provider"] == "Wikipedia" do %>, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">CC BY-SA 4.0</a><% end %>, retrieved <%= fact["retrieved_at"] %>)
+        <% end %>
+      </p>
     <% end %>
   </div>
 </div>

@@ -9,21 +9,25 @@ defmodule AwardsVoter.Web.BallotController do
   @buffer_airdate_duration 60 * 10
 
   def home(conn, _params) do
-    shows = Enum.reject(Admin.get_all_shows(), fn show -> !show.voting_enabled? end)
+    shows = Enum.filter(Admin.get_all_shows(), & &1.published?)
     render(conn, :home_page, shows: shows)
   end
 
   def get_ballot(conn, %{"id" => id} = params) do
     read_only? = Map.get(params, "read_only") == "true"
-    ballot = Ballots.get_ballot(id)
-    show = Admin.get_show_by_id(ballot.show_id)
-    within_airtime = airtime_is_valid(show)
-
-    render(conn, :get_ballot,
-      ballot: ballot,
-      show: show,
-      can_vote?: !read_only? and within_airtime
-    )
+    with %AwardsVoter.Context.Models.Ballot{} = ballot <- Ballots.get_ballot(id),
+         %Show{published?: true} = show <- Admin.get_show_by_id(ballot.show_id) do
+      render(conn, :get_ballot,
+        ballot: ballot,
+        show: show,
+        can_vote?: !read_only? and show.voting_enabled? and airtime_is_valid(show)
+      )
+    else
+      _ ->
+        conn
+        |> put_flash(:error, "Ballot not found or unavailable.")
+        |> redirect(to: "/")
+    end
   end
 
   defp airtime_is_valid(%Show{air_datetime: nil}), do: true

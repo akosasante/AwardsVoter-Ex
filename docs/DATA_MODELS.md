@@ -47,7 +47,9 @@ classDiagram
         +string youtube_url
         +string spotify_url
         +string wiki_url
+        +string metacritic_url
         +string billboard_stats
+        +map[] sourced_achievements
     }
 
     class Ballot {
@@ -97,7 +99,8 @@ airs, and whether voting is enabled.
 | `name` | string | Yes | Name shown on the home page and show/admin screens |
 | `description` | string | No | Administrative or public description of the show |
 | `air_datetime` | ISO-8601-style string | No | Show start time used to determine the voting deadline |
-| `voting_enabled?` | boolean | No; defaults to `false` | Controls whether the show appears on the public home page |
+| `published?` | boolean | No; defaults to `false` | Controls public visibility, independently of voting |
+| `voting_enabled?` | boolean | No; defaults to `false` | Enables real ballot creation and updates for published shows |
 | `categories` | embedded category list | No | Categories users predict and administrators edit |
 
 Shows are created by `AwardsVoter.Context.Admin.create_show/1`. The show context
@@ -163,7 +166,9 @@ may be people, songs, albums, films, artists, or other award-specific entries.
 | `youtube_url` | string | No | Optional YouTube embed or video link |
 | `spotify_url` | string | No | Optional Spotify embed or track link |
 | `wiki_url` | string | No | Optional reference link to an external article |
+| `metacritic_url` | string | No | Manually entered Metacritic HTTPS link |
 | `billboard_stats` | string | No | Optional award/chart statistics displayed to users |
+| `sourced_achievements` | list of maps | No | Individually approved facts, including provider, metric, value, source URL, source ID and retrieval time |
 
 Contestants are embedded in a category's `contestants` list. The same semantic
 contestant can appear in more than one category within a show, with a separate

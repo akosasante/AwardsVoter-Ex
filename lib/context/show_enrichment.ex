@@ -6,7 +6,17 @@ defmodule AwardsVoter.Context.ShowEnrichment do
   import Ecto.Query
   import Ecto.Changeset
 
-  alias AwardsVoter.Context.{MusicSearch, MusicSearchCache, NominationImport, YouTubeSearch}
+  alias AwardsVoter.Context.{
+    IgdbAchievements,
+    MusicSearch,
+    MusicSearchCache,
+    NominationImport,
+    TmdbAchievements,
+    WikidataAchievements,
+    WikipediaBoxOffice,
+    YouTubeSearch
+  }
+
   alias AwardsVoter.Context.Models.Show
   alias AwardsVoter.Context.Tables.ShowTable
   alias AwardsVoter.Repo
@@ -14,6 +24,36 @@ defmodule AwardsVoter.Context.ShowEnrichment do
   @music_request_limit 10
   @music_interval_ms 3_000
   @trailer_request_limit 10
+  @achievement_nominee_limit 10
+
+  def achievement_sources do
+    %{
+      "wikidata-awards" => %{
+        name: "Awards and nominations (Wikidata)",
+        url: "https://www.wikidata.org",
+        type: :achievement,
+        provider: :wikidata
+      },
+      "tmdb-movie" => %{
+        name: "Film statistics (TMDB)",
+        url: "https://www.themoviedb.org",
+        type: :achievement,
+        provider: :tmdb_movie
+      },
+      "tmdb-tv" => %{
+        name: "TV statistics (TMDB)",
+        url: "https://www.themoviedb.org",
+        type: :achievement,
+        provider: :tmdb_tv
+      },
+      "igdb-games" => %{
+        name: "Game ratings (IGDB)",
+        url: "https://www.igdb.com",
+        type: :achievement,
+        provider: :igdb
+      }
+    }
+  end
 
   def trailer_sources do
     %{
@@ -33,6 +73,33 @@ defmodule AwardsVoter.Context.ShowEnrichment do
   end
 
   def fetch(show, shows, source_key, scope, progress \\ fn _, _ -> :ok end)
+
+  def fetch(show, _shows, source_key, scope, progress)
+      when source_key in ["wikidata-awards", "tmdb-movie", "tmdb-tv", "igdb-games"] do
+    with {:ok, categories} <- scope_categories(show, scope) do
+      total = length(categories)
+
+      {results, count} =
+        categories
+        |> Enum.with_index(1)
+        |> Enum.map_reduce(0, fn {category, index}, count ->
+          progress.(index, total)
+
+          {nominees, count} = achievement_nominees(category, scope, count, source_key)
+
+          {%{category: category, descriptions: [], source_missing: false, contestants: nominees},
+           count}
+        end)
+
+      {:ok,
+       %{
+         source: Map.fetch!(achievement_sources(), source_key),
+         categories: results,
+         music_state: initial_state(),
+         achievement_count: count
+       }}
+    end
+  end
 
   def fetch(show, _shows, source_key, scope, progress)
       when source_key in ["movie-trailers", "game-trailers"] do
@@ -80,6 +147,107 @@ defmodule AwardsVoter.Context.ShowEnrichment do
         end)
 
       {:ok, %{source: nominations.source, categories: results, music_state: state}}
+    end
+  end
+
+  defp achievement_nominee(contestant, count, source_key) do
+    base = %{
+      contestant: contestant,
+      wiki_url: nil,
+      music: [],
+      music_note: nil,
+      pending_searches: [],
+      error: nil,
+      achievement: nil
+    }
+
+    cond do
+      source_key == "wikidata-awards" and
+          (is_nil(contestant.wiki_url) or contestant.wiki_url == "") ->
+        {%{
+           base
+           | error: "Save an English Wikipedia article link before fetching Wikidata awards."
+         }, count}
+
+      count >= @achievement_nominee_limit ->
+        {%{
+           base
+           | error:
+               "Skipped: this fetch reached the 10-nominee limit. Fetch a smaller scope to continue."
+         }, count}
+
+      true ->
+        case fetch_achievements(contestant, source_key) do
+          {:ok, []} -> {%{base | error: "No candidates found."}, count + 1}
+          {:ok, achievements} -> {%{base | achievement: achievements}, count + 1}
+          {:error, message} -> {%{base | error: message}, count + 1}
+        end
+    end
+  end
+
+  defp fetch_achievements(contestant, "wikidata-awards") do
+    provider = Application.get_env(:awards_voter, :wikidata_achievements, WikidataAchievements)
+
+    case provider.fetch(contestant.wiki_url) do
+      {:ok, achievement} -> {:ok, [achievement]}
+      error -> error
+    end
+  end
+
+  defp fetch_achievements(contestant, "tmdb-movie") do
+    provider = Application.get_env(:awards_voter, :tmdb_achievements, TmdbAchievements)
+
+    case provider.fetch(contestant.name, :movie) do
+      {:ok, candidates} ->
+        if candidates == [] or Enum.any?(candidates, &(not has_revenue?(&1))) do
+          wikipedia_fallback(contestant, candidates, nil)
+        else
+          {:ok, candidates}
+        end
+
+      {:error, message} ->
+        wikipedia_fallback(contestant, [], message)
+    end
+  end
+
+  defp fetch_achievements(contestant, "tmdb-tv") do
+    provider = Application.get_env(:awards_voter, :tmdb_achievements, TmdbAchievements)
+    provider.fetch(contestant.name, :tv)
+  end
+
+  defp fetch_achievements(contestant, "igdb-games") do
+    provider = Application.get_env(:awards_voter, :igdb_achievements, IgdbAchievements)
+    provider.fetch(contestant.name)
+  end
+
+  defp has_revenue?(candidate) do
+    Enum.any?(candidate.facts, &(&1["provider"] == "TMDB" and &1["metric"] == "Reported revenue"))
+  end
+
+  defp wikipedia_fallback(contestant, candidates, tmdb_error) do
+    provider = Application.get_env(:awards_voter, :wikipedia_box_office, WikipediaBoxOffice)
+    reason = tmdb_error || if(candidates == [], do: "TMDB found no candidates.", else: nil)
+
+    case provider.fetch(contestant.wiki_url) do
+      {:ok, candidate} ->
+        note = Enum.join(Enum.reject([reason, candidate.note], &is_nil/1), " ")
+        {:ok, candidates ++ [%{candidate | note: note}]}
+
+      {:error, message} when candidates == [] ->
+        {:error, Enum.join(Enum.reject([reason, message], &is_nil/1), " ")}
+
+      {:error, message} ->
+        {:ok,
+         Enum.map(candidates, fn candidate ->
+           if has_revenue?(candidate) do
+             candidate
+           else
+             %{
+               candidate
+               | note: Enum.join(Enum.reject([candidate.note, message], &is_nil/1), " ")
+             }
+           end
+         end)}
     end
   end
 
@@ -687,13 +855,51 @@ defmodule AwardsVoter.Context.ShowEnrichment do
         }
       end)
 
-    wiki ++ music ++ players ++ trailers
+    achievements =
+      case Map.get(result, :achievement) do
+        achievements when is_list(achievements) ->
+          achievements
+          |> Enum.flat_map(& &1.facts)
+          |> Enum.with_index()
+          |> Enum.map(fn {fact, index} ->
+            %{
+              key: "contestant:#{id}:achievement:#{index}",
+              choice: "1",
+              category_id: category.id,
+              contestant_id: id,
+              field: :sourced_achievement,
+              value: fact
+            }
+          end)
+
+        _ ->
+          []
+      end
+
+    wiki ++ music ++ players ++ trailers ++ achievements
   end
 
   defp apply_suggestion(category, %{category_id: id}) when category.id != id, do: category
 
   defp apply_suggestion(category, %{contestant_id: nil, field: field, value: value}),
     do: Map.put(category, field, value)
+
+  defp apply_suggestion(category, %{
+         contestant_id: id,
+         field: :sourced_achievement,
+         value: fact
+       }) do
+    contestants =
+      Enum.map(category.contestants, fn contestant ->
+        if contestant.id == id do
+          append_achievement(contestant, fact)
+        else
+          contestant
+        end
+      end)
+
+    %{category | contestants: contestants}
+  end
 
   defp apply_suggestion(category, %{
          contestant_id: id,
@@ -718,5 +924,23 @@ defmodule AwardsVoter.Context.ShowEnrichment do
       end)
 
     %{category | contestants: contestants}
+  end
+
+  defp append_achievement(contestant, fact) do
+    current = contestant.sourced_achievements || []
+
+    if Enum.any?(current, &(&1["source_id"] == fact["source_id"])) do
+      contestant
+    else
+      %{contestant | sourced_achievements: current ++ [fact]}
+    end
+  end
+
+  defp achievement_nominees(category, scope, count, source_key) do
+    category
+    |> scoped_contestants(scope)
+    |> Enum.map_reduce(count, fn contestant, count ->
+      achievement_nominee(contestant, count, source_key)
+    end)
   end
 end

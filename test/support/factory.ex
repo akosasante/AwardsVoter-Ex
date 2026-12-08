@@ -47,6 +47,8 @@ defmodule AwardsVoter.Factory do
     %Show{
       id: Ecto.UUID.generate(),
       name: sequence(:show_name, &"Show##{&1}"),
+      published?: true,
+      voting_enabled?: true,
       description: "test show description. #{lorem_ipsum()}",
       air_datetime: "2020-09-23 22:36:58.737215Z",
       categories: categories

@@ -82,7 +82,7 @@ defmodule AwardsVoter.Web.AdminShowEdit do
     original_contestant =
       Admin.get_contestant_by_name(updated_show, selected_category_name, selected_contestant_name)
 
-    case validate_player(updated_contestant_map) do
+    case validate_nominee_urls(updated_contestant_map) do
       {:ok, attrs} ->
         new_show =
           Admin.update_show_contestant(
@@ -109,7 +109,7 @@ defmodule AwardsVoter.Web.AdminShowEdit do
         %{assigns: %{updated_show: updated_show, selected_category_name: selected_category_name}} =
           socket
       ) do
-    case validate_player(new_contestant_map) do
+    case validate_nominee_urls(new_contestant_map) do
       {:ok, attrs} ->
         show = Admin.add_show_contestant(updated_show, selected_category_name, attrs)
 
@@ -159,6 +159,35 @@ defmodule AwardsVoter.Web.AdminShowEdit do
 
   def handle_event("discard_contestant", _params, socket) do
     {:noreply, assign(socket, selected_contestant_name: nil, show_contestant: false)}
+  end
+
+  def handle_event(
+        "remove_sourced_achievement",
+        %{"source_id" => source_id},
+        %{
+          assigns: %{
+            updated_show: show,
+            selected_category_name: category_name,
+            selected_contestant_name: contestant_name
+          }
+        } = socket
+      ) do
+    category = Admin.get_category_by_name(show, category_name)
+    contestant = if category, do: Admin.get_contestant_by_name(category, contestant_name)
+
+    if contestant &&
+         Enum.any?(contestant.sourced_achievements || [], &(&1["source_id"] == source_id)) do
+      facts = Enum.reject(contestant.sourced_achievements, &(&1["source_id"] == source_id))
+
+      updated =
+        Admin.update_show_contestant(show, category_name, contestant, %{
+          "sourced_achievements" => facts
+        })
+
+      {:noreply, assign(socket, :updated_show, updated)}
+    else
+      {:noreply, put_flash(socket, :error, "Sourced achievement not found.")}
+    end
   end
 
   def handle_event("discard_category", _params, socket) do
@@ -236,6 +265,27 @@ defmodule AwardsVoter.Web.AdminShowEdit do
 
     {:noreply, socket}
   end
+
+  defp validate_nominee_urls(attrs) do
+    with {:ok, attrs} <- validate_player(attrs) do
+      validate_metacritic(attrs)
+    end
+  end
+
+  defp validate_metacritic(%{"metacritic_url" => url} = attrs) when is_binary(url) do
+    url = String.trim(url)
+
+    if url == "" or AwardsVoter.Context.Models.Contestant.metacritic_url(url) do
+      {:ok, Map.put(attrs, "metacritic_url", url)}
+    else
+      {:error, "Enter a valid Metacritic HTTPS URL."}
+    end
+  end
+
+  defp validate_metacritic(%{"metacritic_url" => _}),
+    do: {:error, "Enter a valid Metacritic HTTPS URL."}
+
+  defp validate_metacritic(attrs), do: {:ok, attrs}
 
   defp validate_player(%{"embed_url" => url} = attrs) when is_binary(url) do
     if String.trim(url) == "" or match?({:ok, _}, MusicSearch.player_url(String.trim(url))) do

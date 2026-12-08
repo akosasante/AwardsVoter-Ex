@@ -30,6 +30,7 @@ defmodule AwardsVoter.Web.Router do
     get "/shows/:id", AdminController, :get_show
     live "/shows/:id/details", AdminShowEnrichment
     live "/shows/:id/edit", AdminShowEdit
+    live "/shows/:id/preview", BallotPreview
     delete "/shows/:id", AdminController, :delete_show
     post "/shows/json", AdminController, :upload_show_json
   end

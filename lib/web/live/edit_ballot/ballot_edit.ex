@@ -1,5 +1,6 @@
 defmodule AwardsVoter.Web.BallotEdit do
   use AwardsVoter.Web, :live_view
+  on_mount {AwardsVoter.Web.PublicShowAccess, :ballot_vote}
 
   alias AwardsVoter.Context.Ballots
   alias AwardsVoter.Context.Admin
@@ -27,7 +28,12 @@ defmodule AwardsVoter.Web.BallotEdit do
         Admin.get_show_by_id(socket.assigns.original_ballot.show_id)
       end)
 
-    socket = assign_new(socket, :show_modal, fn -> false end)
+    socket =
+      socket
+      |> assign(:show_modal, false)
+      |> assign(:preview, false)
+      |> assign(:preview_summary, false)
+      |> assign(:current_category, nil)
 
     {:ok, socket}
   end
@@ -37,21 +43,15 @@ defmodule AwardsVoter.Web.BallotEdit do
         _uri,
         %{assigns: %{show: show}} = socket
       ) do
-    current_category = Admin.get_category_by_name(show, current_category_name)
+    current_category =
+      Admin.get_category_by_name(show, current_category_name) || List.first(show.categories)
+
     socket = assign(socket, :current_category, current_category)
     {:noreply, socket}
   end
 
-  def handle_params(_params, uri, %{assigns: %{next_category: next_category}} = socket) do
-    {:noreply,
-     push_patch(socket, to: "#{URI.parse(uri).path}?current_category=#{next_category.name}")}
-  end
-
-  def handle_params(_params, uri, %{assigns: %{show: show}} = socket) do
-    first_category = show.categories |> List.first()
-
-    {:noreply,
-     push_patch(socket, to: "#{URI.parse(uri).path}?current_category=#{first_category.name}")}
+  def handle_params(_params, _uri, %{assigns: %{show: show}} = socket) do
+    {:noreply, assign(socket, :current_category, List.first(show.categories))}
   end
 
   def handle_event(
@@ -59,59 +59,63 @@ defmodule AwardsVoter.Web.BallotEdit do
         %{"vote" => voted_contestant},
         %{assigns: %{current_category: category, vote_map: vote_map}} = socket
       ) do
-    vote_map = Map.put(vote_map, category.name, voted_contestant)
-    socket = assign(socket, :vote_map, vote_map)
-
-    {:noreply, socket}
+    if category && Admin.get_contestant_by_name(category, voted_contestant) do
+      {:noreply, assign(socket, :vote_map, Map.put(vote_map, category.name, voted_contestant))}
+    else
+      {:noreply, put_flash(socket, :error, "Nominee not found.")}
+    end
   end
 
   def handle_event(
         "next_category",
         %{"category" => current_category_name},
-        %{assigns: %{show: show, original_ballot: original_ballot}} = socket
+        %{assigns: %{show: show}} = socket
       ) do
     index =
       Enum.find_index(show.categories, fn category -> category.name == current_category_name end)
 
-    next_category = Enum.at(show.categories, rem(index + 1, length(show.categories)))
-
-    {:noreply,
-     push_patch(socket,
-       to:
-         Routes.live_path(socket, AwardsVoter.Web.BallotEdit, original_ballot.id,
-           current_category: next_category.name
-         )
-     )}
+    if index do
+      next_category = Enum.at(show.categories, rem(index + 1, length(show.categories)))
+      {:noreply, push_patch(socket, to: category_path(socket, next_category.name))}
+    else
+      {:noreply, put_flash(socket, :error, "Category not found.")}
+    end
   end
 
   def handle_event(
         "prev_category",
         %{"category" => current_category_name},
-        %{assigns: %{show: show, original_ballot: original_ballot}} = socket
+        %{assigns: %{show: show}} = socket
       ) do
     index =
       Enum.find_index(show.categories, fn category -> category.name == current_category_name end)
 
-    next_category = Enum.at(show.categories, rem(index, length(show.categories)) - 1)
-
-    {:noreply,
-     push_patch(socket,
-       to:
-         Routes.live_path(socket, AwardsVoter.Web.BallotEdit, original_ballot.id,
-           current_category: next_category.name
-         )
-     )}
+    if index do
+      next_category = Enum.at(show.categories, rem(index, length(show.categories)) - 1)
+      {:noreply, push_patch(socket, to: category_path(socket, next_category.name))}
+    else
+      {:noreply, put_flash(socket, :error, "Category not found.")}
+    end
   end
 
   def handle_event(
         "reset_vote",
         %{"category" => category_name_to_reset},
-        %{assigns: %{vote_map: vote_map}} = socket
+        %{assigns: %{vote_map: vote_map, show: show}} = socket
       ) do
-    vote_map = Map.put(vote_map, category_name_to_reset, nil)
-    socket = assign(socket, :vote_map, vote_map)
+    if Admin.get_category_by_name(show, category_name_to_reset) do
+      {:noreply, assign(socket, :vote_map, Map.delete(vote_map, category_name_to_reset))}
+    else
+      {:noreply, put_flash(socket, :error, "Category not found.")}
+    end
+  end
 
-    {:noreply, socket}
+  def handle_event("submit_ballot", _, %{assigns: %{preview: true}} = socket) do
+    {:noreply, assign(socket, :preview_summary, true)}
+  end
+
+  def handle_event("resume_preview", _, %{assigns: %{preview: true}} = socket) do
+    {:noreply, assign(socket, :preview_summary, false)}
   end
 
   def handle_event(
@@ -119,23 +123,55 @@ defmodule AwardsVoter.Web.BallotEdit do
         _,
         %{assigns: %{vote_map: vote_map, original_ballot: original_ballot, show: show}} = socket
       ) do
-    if airtime_is_valid(show) do
-      votes = vote_map_into_votes(vote_map, show)
-      updated_ballot = Map.put(original_ballot, :votes, votes)
+    result =
+      Ballots.with_open_show(show.id, fn current_show ->
+        if airtime_is_valid(current_show) do
+          save_votes(vote_map, current_show, original_ballot)
+        else
+          :airtime_passed
+        end
+      end)
 
-      :ok = Ballots.save_ballot(updated_ballot)
+    case result do
+      {:ok, {:saved, updated_ballot}} ->
+        AwardsVoter.Web.Endpoint.broadcast_from!(self(), "show:#{show.id}", "ballot_updated", %{
+          ballot: updated_ballot
+        })
 
-      AwardsVoter.Web.Endpoint.broadcast_from!(self(), "show:#{show.id}", "ballot_updated", %{
-        ballot: updated_ballot
-      })
+        {:noreply,
+         redirect(socket, to: Routes.ballot_path(socket, :get_ballot, original_ballot.id))}
 
+      {:ok, :airtime_passed} ->
+        {:noreply,
+         socket
+         |> put_flash(:error, "The show has already started, no new votes allowed.")
+         |> redirect(to: Routes.ballot_path(socket, :get_ballot, original_ballot.id))}
+
+      {:error, :voting_unavailable} ->
+        {:noreply, socket |> put_flash(:error, "Voting is unavailable.") |> redirect(to: "/")}
+
+      {:ok, :show_changed} ->
+        {:noreply,
+         socket
+         |> put_flash(:error, "The show changed. Please review your selections again.")
+         |> redirect(to: Routes.live_path(socket, AwardsVoter.Web.BallotEdit, original_ballot.id))}
+    end
+  end
+
+  def handle_event(
+        "show_modal",
+        %{"show_modal_type" => "wikipedia", "show_modal_content" => value},
+        %{assigns: %{current_category: category}} = socket
+      ) do
+    if category &&
+         Enum.any?(
+           category.contestants,
+           &(AwardsVoter.Web.BallotView.wikipedia_frame_url(&1) == value)
+         ) do
       {:noreply,
-       redirect(socket, to: Routes.ballot_path(socket, :get_ballot, original_ballot.id))}
+       assign(socket, show_modal: true, show_modal_type: "wikipedia", show_modal_content: value)}
     else
-      socket = put_flash(socket, :error, "The show has already started, no new votes allowed.")
-
-      {:noreply,
-       redirect(socket, to: Routes.ballot_path(socket, :get_ballot, original_ballot.id))}
+      {:noreply, put_flash(socket, :error, "This Wikipedia URL is invalid.")}
     end
   end
 
@@ -173,6 +209,29 @@ defmodule AwardsVoter.Web.BallotEdit do
     {:noreply, socket}
   end
 
+  defp save_votes(vote_map, show, ballot) do
+    case vote_map_into_votes(vote_map, show) do
+      {:ok, votes} ->
+        updated_ballot = Map.put(ballot, :votes, votes)
+        :ok = Ballots.save_ballot(updated_ballot)
+        {:saved, updated_ballot}
+
+      :error ->
+        :show_changed
+    end
+  end
+
+  defp category_path(socket, name) do
+    base =
+      if socket.assigns.preview do
+        "/admin/shows/#{socket.assigns.show.id}/preview"
+      else
+        Routes.live_path(socket, AwardsVoter.Web.BallotEdit, socket.assigns.original_ballot.id)
+      end
+
+    base <> "?" <> URI.encode_query(%{current_category: name})
+  end
+
   defp generate_vote_map(votes) do
     Enum.reduce(votes, %{}, fn vote, vote_map ->
       Map.put(vote_map, vote.category.name, vote.contestant.name)
@@ -180,22 +239,22 @@ defmodule AwardsVoter.Web.BallotEdit do
   end
 
   defp vote_map_into_votes(vote_map, show) do
-    Enum.map(vote_map, fn
-      {_, nil} ->
-        nil
+    Enum.reduce_while(vote_map, {:ok, []}, fn {category_name, contestant_name}, {:ok, votes} ->
+      with %AwardsVoter.Context.Models.Category{} = category <-
+             Admin.get_category_by_name(show, category_name),
+           %AwardsVoter.Context.Models.Contestant{} = contestant <-
+             Admin.get_contestant_by_name(category, contestant_name) do
+        vote =
+          Ballots.create_vote(%{
+            category: Admin.category_to_map(category),
+            contestant: Admin.contestant_to_map(contestant)
+          })
 
-      {category_name, contestant_name} ->
-        category = Admin.get_category_by_name(show, category_name)
-
-        contestant =
-          Admin.get_contestant_by_name(category, contestant_name) |> Admin.contestant_to_map()
-
-        Ballots.create_vote(%{
-          category: category |> Admin.category_to_map(),
-          contestant: contestant
-        })
+        {:cont, {:ok, [vote | votes]}}
+      else
+        _ -> {:halt, :error}
+      end
     end)
-    |> Enum.reject(&is_nil/1)
   end
 
   defp airtime_is_valid(%Show{air_datetime: nil}), do: true

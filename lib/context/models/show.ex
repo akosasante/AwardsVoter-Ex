@@ -18,7 +18,8 @@ defmodule AwardsVoter.Context.Models.Show do
           description: String.t() | nil,
           air_datetime: String.t() | nil,
           categories: list(Category.t()),
-          voting_enabled?: boolean
+          voting_enabled?: boolean,
+          published?: boolean
         }
   @type change_result :: {:ok, Show.t()} | {:errors, Changeset.t()}
 
@@ -28,6 +29,7 @@ defmodule AwardsVoter.Context.Models.Show do
     field :description, :string
     field :air_datetime, :string
     field :voting_enabled?, :boolean, default: false
+    field :published?, :boolean, default: false
     embeds_many :categories, Category, on_replace: :delete
   end
 
@@ -40,7 +42,8 @@ defmodule AwardsVoter.Context.Models.Show do
       :family,
       :description,
       :air_datetime,
-      :voting_enabled?
+      :voting_enabled?,
+      :published?
     ])
     |> validate_required([:name])
     |> cast_embed(:categories)

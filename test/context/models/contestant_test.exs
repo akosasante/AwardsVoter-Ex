@@ -18,6 +18,31 @@ defmodule AwardsVoter.Context.Models.ContestantTest do
       refute cs.valid?
       assert errors_on(cs) == %{name: ["can't be blank"]}
     end
+
+    test "rejects malformed or unsafe sourced achievements" do
+      fact = %{
+        "provider" => "TMDB",
+        "metric" => "Rating",
+        "value" => "7/10",
+        "source_url" => "https://www.themoviedb.org/movie/1",
+        "source_id" => "TMDB:movie:1:rating",
+        "retrieved_at" => "2026-12-07T00:00:00Z"
+      }
+
+      assert Contestant.changeset(%Contestant{}, %{name: "Film", sourced_achievements: [fact]}).valid?
+
+      for invalid <- [
+            Map.put(fact, "value", %{}),
+            Map.put(fact, "source_url", "https://evil.test/movie/1")
+          ] do
+        cs = Contestant.changeset(%Contestant{}, %{name: "Film", sourced_achievements: [invalid]})
+        refute cs.valid?
+
+        assert errors_on(cs) == %{
+                 sourced_achievements: ["contains an invalid sourced achievement"]
+               }
+      end
+    end
   end
 
   describe "Contestant.create/2" do

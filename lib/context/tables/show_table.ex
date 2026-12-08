@@ -37,7 +37,12 @@ defmodule AwardsVoter.Context.Tables.ShowTable do
       end)
     end)
     |> case do
-      {:ok, _} -> :ok
+      {:ok, _} ->
+        Enum.each(shows, fn {id, _show} ->
+          AwardsVoter.Web.Endpoint.broadcast!("show:#{id}", "show_access_changed", %{})
+        end)
+
+        :ok
       {:error, reason} -> raise "Failed to save shows: #{inspect(reason)}"
     end
   end
@@ -46,6 +51,7 @@ defmodule AwardsVoter.Context.Tables.ShowTable do
   def delete(key) do
     import Ecto.Query
     Repo.delete_all(from record in __MODULE__, where: record.id == ^key)
+    AwardsVoter.Web.Endpoint.broadcast!("show:#{key}", "show_access_changed", %{})
     :ok
   end
 end

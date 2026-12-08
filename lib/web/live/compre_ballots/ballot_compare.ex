@@ -1,5 +1,6 @@
 defmodule AwardsVoter.Web.BallotCompare do
   use AwardsVoter.Web, :live_view
+  on_mount {AwardsVoter.Web.PublicShowAccess, :read}
 
   alias AwardsVoter.Context.Ballots
   alias AwardsVoter.Context.Admin

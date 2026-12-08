@@ -21,6 +21,27 @@ defmodule AwardsVoter.Web.BallotView do
 
   def music_player(contestant), do: MusicSearch.player(contestant)
   def wikipedia_link(contestant), do: Contestant.wikipedia_link(contestant)
+  def metacritic_url(url), do: Contestant.metacritic_url(url)
+  def achievement_url(url), do: Contestant.achievement_url(url)
+
+  def wikipedia_frame_url(contestant) do
+    with url when is_binary(url) <- wikipedia_link(contestant),
+         %URI{scheme: "https", host: host, userinfo: nil} when is_binary(host) <- URI.parse(url),
+         true <- host == "wikipedia.org" or String.ends_with?(host, ".wikipedia.org") do
+      url
+    else
+      _ -> nil
+    end
+  end
+
+  def ballot_category_path(socket, preview, show, ballot, category) do
+    base =
+      if preview,
+        do: "/admin/shows/#{show.id}/preview",
+        else: Routes.live_path(socket, AwardsVoter.Web.BallotEdit, ballot.id)
+
+    base <> "?" <> URI.encode_query(%{current_category: category.name})
+  end
 
   def get_voted_for_contestant(ballot, category) do
     case Enum.find(ballot.votes, fn vote -> vote.category.name == category.name end) do

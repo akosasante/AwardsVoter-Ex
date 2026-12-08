@@ -5,6 +5,9 @@
   <%= label f, :family, "Award show family (confirm before reusing past descriptions)" %>
   <%= select f, :family, [{"Not assigned", ""}, {"Grammy", "Grammy"}, {"Game Awards", "Game Awards"}] %>
 
+  <%= label f, :published?, "Is Show Published?" %>
+  <%= select f, :published?, [true, false] %>
+
   <%= label f, :voting_enabled?, "Is Voting Enabled?" %>
   <%= select f, :voting_enabled?, [true, false] %>
 

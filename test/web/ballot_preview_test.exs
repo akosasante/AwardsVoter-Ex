@@ -1,0 +1,123 @@
+defmodule AwardsVoter.Web.BallotPreviewTest do
+  use AwardsVoter.Web.ConnCase, async: false
+
+  import AwardsVoter.Factory
+  import Phoenix.LiveViewTest
+
+  alias AwardsVoter.Context.Ballots
+  alias AwardsVoter.Context.Tables.{BallotTable, ShowTable}
+
+  setup %{conn: conn} do
+    category = %{build(:category) | name: "First & best"}
+    other = %{build(:category) | name: "Second"}
+
+    show =
+      build(:show,
+        air_datetime: nil,
+        voting_enabled?: false,
+        published?: false,
+        categories: [category, other]
+      )
+
+    :ok = ShowTable.save([{show.id, show}])
+
+    admin =
+      put_req_header(
+        conn,
+        "authorization",
+        Plug.BasicAuth.encode_basic_auth("test-admin", "test-password")
+      )
+
+    %{conn: conn, admin: admin, show: show, category: category, other: other}
+  end
+
+  test "admin preview uses real ballot UI but never saves votes", %{
+    conn: conn,
+    admin: admin,
+    show: show,
+    category: category,
+    other: other
+  } do
+    AwardsVoter.Web.Endpoint.subscribe("show:#{show.id}")
+    assert get(conn, "/admin/shows/#{show.id}/preview").status == 401
+
+    assert {:error, {:redirect, %{to: "/admin"}}} =
+             live_isolated(conn, AwardsVoter.Web.BallotPreview, session: %{})
+
+    {:ok, view, html} = live(admin, "/admin/shows/#{show.id}/preview")
+    assert html =~ "Admin ballot preview"
+    nominee = hd(category.contestants)
+    assert html =~ nominee.billboard_stats
+    assert has_element?(view, "a[href='#{nominee.wiki_url}']")
+    view |> element("button", "View Wikipedia for #{nominee.name}") |> render_click()
+    assert has_element?(view, "iframe[title='Wikipedia article'][src='#{nominee.wiki_url}']")
+    render_click(view, "close_modal", %{})
+    render_click(view, "update_vote", %{"vote" => nominee.name})
+    render_click(view, "next_category", %{"category" => category.name})
+    assert_patch(view, "/admin/shows/#{show.id}/preview?current_category=Second")
+    assert render(view) =~ other.name
+    render_click(view, "submit_ballot", %{})
+    assert render(view) =~ "Preview ballot summary"
+    assert render(view) =~ nominee.name
+    refute_receive %Phoenix.Socket.Broadcast{event: "ballot_updated"}
+    assert Ballots.fetch_ballots_for_show(show.id) == []
+    assert ShowTable.get(show.id) == show
+    render_click(view, "resume_preview", %{})
+    render_click(view, "prev_category", %{"category" => other.name})
+    assert render(view) =~ nominee.name
+    render_click(view, "reset_vote", %{"category" => category.name})
+    render_click(view, "submit_ballot", %{})
+    assert render(view) =~ "Not selected"
+    assert Ballots.fetch_ballots_for_show(show.id) == []
+  end
+
+  test "empty preview and invalid category are handled", %{admin: admin, show: show} do
+    :ok = ShowTable.save([{show.id, %{show | categories: []}}])
+    {:ok, _view, html} = live(admin, "/admin/shows/#{show.id}/preview?current_category=unknown")
+    assert html =~ "no categories"
+  end
+
+  test "credential rotation revokes a connected preview", %{admin: admin, show: show} do
+    previous = Application.get_env(:awards_voter, :admin_credentials)
+    on_exit(fn -> Application.put_env(:awards_voter, :admin_credentials, previous) end)
+
+    {:ok, view, _} = live(admin, "/admin/shows/#{show.id}/preview")
+    Application.put_env(:awards_voter, :admin_credentials, {"new-admin", "new-password"})
+    assert {:error, {:redirect, %{to: "/admin"}}} = render_click(view, "submit_ballot", %{})
+  end
+
+  test "publication and voting independently control public access", %{conn: conn, show: show} do
+    ballot = build(:ballot, show_id: show.id, votes: [])
+    :ok = BallotTable.save([{ballot.id, ballot}])
+    refute html_response(get(conn, "/"), 200) =~ show.name
+    assert redirected_to(get(conn, "/ballots/#{ballot.id}")) == "/"
+    assert {:error, {:redirect, %{to: "/"}}} = live(conn, "/show/#{show.id}/scoreboard")
+
+    published = %{show | published?: true}
+    :ok = ShowTable.save([{show.id, published}])
+    html = html_response(get(conn, "/"), 200)
+    assert html =~ show.name
+    assert html =~ "Voting is currently unavailable"
+    assert html_response(get(conn, "/ballots/#{ballot.id}"), 200) =~ show.name
+    assert {:ok, _view, _} = live(conn, "/show/#{show.id}/scoreboard")
+    assert {:error, {:redirect, %{to: "/"}}} = live(conn, "/ballots/#{show.id}/new")
+    assert {:error, {:redirect, %{to: "/"}}} = live(conn, "/ballots/#{ballot.id}/edit")
+
+    :ok = ShowTable.save([{show.id, %{published | voting_enabled?: true}}])
+    {:ok, view, _} = live(conn, "/ballots/#{ballot.id}/edit")
+    :ok = ShowTable.save([{show.id, published}])
+    assert_redirect(view, "/")
+
+    assert {:error, :voting_unavailable} =
+             Ballots.with_open_show(show.id, fn _ -> :should_not_run end)
+
+    assert BallotTable.get_by_id(ballot.id) == ballot
+  end
+
+  test "unpublication disconnects a connected public scoreboard", %{conn: conn, show: show} do
+    :ok = ShowTable.save([{show.id, %{show | published?: true}}])
+    {:ok, view, _} = live(conn, "/show/#{show.id}/scoreboard")
+    :ok = ShowTable.save([{show.id, show}])
+    assert_redirect(view, "/")
+  end
+end

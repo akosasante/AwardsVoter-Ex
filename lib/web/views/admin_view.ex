@@ -14,6 +14,8 @@ defmodule AwardsVoter.Web.AdminView do
 
   def music_player(contestant), do: MusicSearch.player(contestant)
   def wikipedia_link(contestant), do: Contestant.wikipedia_link(contestant)
+  def metacritic_url(url), do: Contestant.metacritic_url(url)
+  def achievement_url(url), do: Contestant.achievement_url(url)
 
   def linkify_description(description) do
     ~r/(https?:\/\/[^\s<>"']+)/iu

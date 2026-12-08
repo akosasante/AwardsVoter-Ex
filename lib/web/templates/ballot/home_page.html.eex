@@ -11,7 +11,11 @@
                 <p class="m-0"><strong>Airs on: </strong><%= format_datetime_string(show.air_datetime) %></p>
             <% end %>
             <div class="flex flex-row justify-center items-center">
-                <%= link("Vote!", to: Routes.live_path(@conn, AwardsVoter.Web.BallotNew, show.id), class: "bg-yellow-500 hover:bg-yellow-400 font-bold py-2 px-4 mt-4 mx-2 rounded lg:w-1/4 w-4/5 text-xl md:text-2xl md:text-base inline-block") %>
+                <%= if show.voting_enabled? do %>
+                    <%= link("Vote!", to: Routes.live_path(@conn, AwardsVoter.Web.BallotNew, show.id), class: "bg-yellow-500 hover:bg-yellow-400 font-bold py-2 px-4 mt-4 mx-2 rounded lg:w-1/4 w-4/5 text-xl md:text-2xl md:text-base inline-block") %>
+                <% else %>
+                    <p class="font-bold py-2 px-4 mt-4 mx-2">Voting is currently unavailable.</p>
+                <% end %>
                 <%= link("See Scoreboard", to: Routes.live_path(@conn, AwardsVoter.Web.Scoreboard, show.id), class: "hover:text-yellow-500 font-bold py-2 px-4 mt-4 mx-2 rounded lg:w-1/4 w-4/5 text-xl md:text-2xl md:text-base inline-block") %>
             </div>
         </article>
