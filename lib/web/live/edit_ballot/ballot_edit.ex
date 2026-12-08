@@ -177,6 +177,22 @@ defmodule AwardsVoter.Web.BallotEdit do
 
   def handle_event(
         "show_modal",
+        %{"show_modal_type" => "youtube", "show_modal_content" => value},
+        %{assigns: %{current_category: category}} = socket
+      ) do
+    if category &&
+         Enum.any?(category.contestants, fn contestant ->
+           AwardsVoter.Web.BallotView.format_youtube_url(contestant.youtube_url) == value
+         end) do
+      {:noreply,
+       assign(socket, show_modal: true, show_modal_type: "youtube", show_modal_content: value)}
+    else
+      {:noreply, put_flash(socket, :error, "This YouTube video URL is invalid.")}
+    end
+  end
+
+  def handle_event(
+        "show_modal",
         %{"show_modal_type" => "music", "show_modal_content" => value},
         socket
       ) do

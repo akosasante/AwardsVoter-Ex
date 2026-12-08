@@ -3,6 +3,26 @@ defmodule AwardsVoter.Context.YouTubeSearchTest do
 
   alias AwardsVoter.Context.YouTubeSearch
 
+  test "validates YouTube URLs before creating an embed" do
+    for url <- [
+          "https://www.youtube.com/watch?v=abcdefghijk&feature=share",
+          "https://youtu.be/abcdefghijk?t=1",
+          "https://www.youtube.com/embed/abcdefghijk"
+        ] do
+      assert {:ok, "https://www.youtube.com/embed/abcdefghijk"} = YouTubeSearch.embed_url(url)
+    end
+
+    for url <- [
+          "https://evil.test/watch?v=abcdefghijk",
+          "https://youtube.com.evil.test/embed/abcdefghijk",
+          "https://www.youtube.com:444/embed/abcdefghijk",
+          "https://www.youtube.com/watch?v=bad",
+          nil
+        ] do
+      assert {:error, _} = YouTubeSearch.embed_url(url)
+    end
+  end
+
   test "builds an embeddable trailer search without putting the key in the URL" do
     request = fn :get, url, headers, "", _options ->
       send(self(), {:request, url, headers})

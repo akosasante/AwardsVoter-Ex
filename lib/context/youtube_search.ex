@@ -7,6 +7,46 @@ defmodule AwardsVoter.Context.YouTubeSearch do
     search(title, medium, System.get_env("YOUTUBE_API_KEY"), &:hackney.request/5)
   end
 
+  def embed_url(url) when is_binary(url) do
+    case URI.parse(url) do
+      %URI{scheme: "https", host: host, port: 443, userinfo: nil, path: path, query: query}
+      when host in ["youtube.com", "www.youtube.com", "m.youtube.com"] ->
+        video_id =
+          case path do
+            "/watch" -> watch_id(query)
+            "/embed/" <> id -> id
+            _ -> nil
+          end
+
+        embed_id(video_id)
+
+      %URI{scheme: "https", host: "youtu.be", port: 443, userinfo: nil, path: "/" <> id} ->
+        embed_id(id)
+
+      _ ->
+        {:error, "Invalid YouTube video URL."}
+    end
+  end
+
+  def embed_url(_), do: {:error, "Invalid YouTube video URL."}
+
+  defp watch_id(query) when is_binary(query) do
+    case Regex.run(~r/(?:^|&)v=([A-Za-z0-9_-]{11})(?:&|$)/, query) do
+      [_, id] -> id
+      _ -> nil
+    end
+  end
+
+  defp watch_id(_), do: nil
+
+  defp embed_id(id) when is_binary(id) do
+    if Regex.match?(~r/^[A-Za-z0-9_-]{11}$/, id),
+      do: {:ok, "https://www.youtube.com/embed/#{id}"},
+      else: {:error, "Invalid YouTube video URL."}
+  end
+
+  defp embed_id(_), do: {:error, "Invalid YouTube video URL."}
+
   @doc false
   def search(title, medium, key, request)
       when is_binary(title) and medium in [:movie, :game] and is_function(request, 5) do

@@ -174,6 +174,52 @@ defmodule AwardsVoter.Web.AdminShowEnrichmentTest do
     assert saved.winner == hd(show.categories).winner
   end
 
+  test "reviews a video saved for the same nominee in another category", %{
+    conn: conn,
+    show: show,
+    category: category,
+    nominee: nominee
+  } do
+    saved_nominee = %{
+      nominee
+      | id: Ecto.UUID.generate(),
+        youtube_url: "https://youtu.be/abcdefghijk"
+    }
+
+    other = %{build(:category) | name: "Other category", contestants: [saved_nominee]}
+    show = %{show | categories: [category, other]}
+    :ok = ShowTable.save([{show.id, show}])
+
+    {:ok, view, _} = live(conn, "/admin/shows/#{show.id}/details")
+
+    render_submit(view, "fetch", %{
+      "source" => "movie-trailers",
+      "scope" => "category:#{category.id}"
+    })
+
+    assert render_async(view) =~ "Previously saved"
+    assert render(view) =~ "0 new YouTube searches"
+
+    assert has_element?(
+             view,
+             "input[name='selection[contestant:#{nominee.id}:youtube_url]'][value='']:checked"
+           )
+
+    assert has_element?(
+             view,
+             "input[name='selection[contestant:#{nominee.id}:youtube_url]'][value='0']:not(:checked)"
+           )
+
+    view
+    |> form("#details-review", %{"selection" => %{"contestant:#{nominee.id}:youtube_url" => "0"}})
+    |> render_submit()
+
+    assert_redirect(view, "/admin/shows/#{show.id}")
+
+    assert hd(hd(ShowTable.get(show.id).categories).contestants).youtube_url ==
+             "https://youtu.be/abcdefghijk"
+  end
+
   test "retry shows live request progress beside its button", %{
     conn: conn,
     show: show,

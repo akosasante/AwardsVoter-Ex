@@ -255,6 +255,65 @@ defmodule AwardsVoter.Context.ShowEnrichmentTest do
     assert_received {:trailer_error, "First", :movie}
   end
 
+  test "offers previously saved trailers for matching nominees without a new search" do
+    Application.put_env(:awards_voter, :youtube_search, Trailers)
+
+    saved =
+      build(:contestant,
+        name: "Example Game – Studio",
+        youtube_url: "https://youtu.be/abcdefghijk"
+      )
+
+    repeat = build(:contestant, name: "Example Game – Studio", youtube_url: nil)
+    different = build(:contestant, name: "Example Game – Another Studio", youtube_url: nil)
+    first = %{build(:category) | name: "First category", contestants: [saved]}
+    second = %{build(:category) | name: "Second category", contestants: [repeat, different]}
+    show = build(:show, categories: [first, second])
+    :ok = ShowTable.save([{show.id, show}])
+
+    assert {:ok, preview} =
+             ShowEnrichment.fetch(show, [], "game-trailers", {:category, second.id})
+
+    [result, other] = hd(preview.categories).contestants
+
+    assert [%{url: "https://youtu.be/abcdefghijk", channel: "Category: First category"}] =
+             result.trailers
+
+    assert preview.trailer_state.saved_hits == 1
+    assert preview.trailer_state.requests == 1
+    assert_received {:trailer_search, "Example Game – Another Studio", :game}
+    refute_received {:trailer_search, "Example Game – Studio", :game}
+    assert other.trailers != []
+    assert ShowTable.get(show.id) == show
+
+    assert {:ok, _} =
+             ShowEnrichment.save(
+               show,
+               preview,
+               %{"contestant:#{repeat.id}:youtube_url" => "0"},
+               %{}
+             )
+
+    saved_show = ShowTable.get(show.id)
+
+    assert hd(Enum.at(saved_show.categories, 1).contestants).youtube_url ==
+             "https://youtu.be/abcdefghijk"
+
+    assert {:ok, searched} =
+             ShowEnrichment.fetch(
+               show,
+               [],
+               "game-trailers",
+               {:category, second.id},
+               fn _, _ -> :ok end,
+               search_saved_trailers: true
+             )
+
+    assert searched.trailer_state.requests == 1
+    assert searched.trailer_state.saved_hits == 1
+    assert_received {:trailer_search, "Example Game – Studio", :game}
+  end
+
   test "reuses successful and empty results across reviews even after the request limit" do
     Application.put_env(:awards_voter, :music_search, CountingMusic)
     nominees = for n <- 1..11, do: build(:contestant, name: "\"Song #{n}\" – Artist")

@@ -77,6 +77,42 @@ defmodule AwardsVoter.Web.BallotPreviewTest do
     assert html =~ "no categories"
   end
 
+  test "saved videos are playable without selecting a vote", %{
+    admin: admin,
+    show: show,
+    category: category
+  } do
+    nominee = hd(category.contestants)
+    {:ok, view, _} = live(admin, "/admin/shows/#{show.id}/preview")
+
+    view |> element("button", "Watch video for #{nominee.name}") |> render_click()
+    assert has_element?(view, "iframe[title='Media player'][src='#{nominee.youtube_url}']")
+    assert has_element?(view, "a[href='#{nominee.youtube_url}']", "Open video")
+    render_click(view, "close_modal", %{})
+    render_click(view, "submit_ballot", %{})
+    assert render(view) =~ "Not selected"
+    assert ShowTable.get(show.id) == show
+    assert Ballots.fetch_ballots_for_show(show.id) == []
+  end
+
+  test "malformed saved video URLs do not break preview", %{admin: admin, show: show} do
+    [category | rest] = show.categories
+    [nominee | others] = category.contestants
+    nominee = %{nominee | youtube_url: "https://example.com/watch?v=abcdefghijk"}
+    category = %{category | contestants: [nominee | others]}
+    :ok = ShowTable.save([{show.id, %{show | categories: [category | rest]}}])
+
+    {:ok, view, _} = live(admin, "/admin/shows/#{show.id}/preview")
+    refute has_element?(view, "button", "Watch video for #{nominee.name}")
+
+    render_click(view, "show_modal", %{
+      "show_modal_type" => "youtube",
+      "show_modal_content" => "https://evil.test/"
+    })
+
+    refute has_element?(view, "iframe[title='Media player']")
+  end
+
   test "credential rotation revokes a connected preview", %{admin: admin, show: show} do
     previous = Application.get_env(:awards_voter, :admin_credentials)
     on_exit(fn -> Application.put_env(:awards_voter, :admin_credentials, previous) end)

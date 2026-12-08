@@ -68,6 +68,12 @@ server memory for up to 24 hours, and stops on a YouTube error. To continue
 after the limit, fetch again or use a smaller scope; fetching again discards
 the current review. Google imposes its own daily quota. Set the key as a
 Gigalixir environment variable for production; do not commit or share it.
+Videos saved for an exact matching nominee name in another category of the
+same show are offered for review without searching again, even after a restart.
+Select the option to also search YouTube when you want other candidates;
+cached search results may be reused. Approving a video updates only the
+selected nominee in that category. Ballots and admin preview show a **Watch
+video** button on mobile and desktop.
 
 On a show's admin page, search and expand categories to see nominees and winner
 controls. **Preview ballot** opens the saved show in an admin-only ballot:

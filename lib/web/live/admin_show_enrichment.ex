@@ -64,6 +64,7 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
             <% end %>
           <% end %>
         </select>
+        <label class="block mt-4"><input type="checkbox" name="search_saved_trailers" value="1" /> Also search YouTube when a matching nominee already has a saved video (trailer sources only)</label>
         <button type="submit" disabled={@loading} data-confirm={if @preview, do: "Fetch again and discard this review?"} class="bg-yellow-500 rounded px-4 py-2 font-bold mt-4">Fetch details</button>
       </form>
       <%= if @loading && !@preview do %>
@@ -82,8 +83,8 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
           <% else %>
           <%= if Map.get(@preview.source, :type) == :trailer do %>
             <p>Source: YouTube. Search results may not be official trailers or match the nominee; review each video before selecting it.</p>
-            <p class="mt-2">Up to 10 new YouTube searches per fetch. Successful results are cached for up to 24 hours or until the server restarts.</p>
-            <p class="mt-2" role="status">This fetch: {@preview.trailer_state.cache_hits} cache hits, {@preview.trailer_state.requests} new YouTube searches.</p>
+            <p class="mt-2">Videos saved for an exact matching nominee in another category are offered for review without a new search. Up to 10 new YouTube searches per fetch; successful searches are cached for up to 24 hours or until the server restarts.</p>
+            <p class="mt-2" role="status">This fetch: {@preview.trailer_state.saved_hits} nominees with saved videos, {@preview.trailer_state.cache_hits} cache hits, {@preview.trailer_state.requests} new YouTube searches.</p>
             <%= if @preview.trailer_state.skipped > 0 do %>
               <p role="status" class="mt-2">{@preview.trailer_state.skipped} searches skipped. Fetch again or choose a smaller scope to continue; fetching again discards this review.</p>
             <% end %>
@@ -243,7 +244,7 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
   def handle_event("fetch", _params, %{assigns: %{loading: true}} = socket),
     do: {:noreply, assign(socket, error: "Wait for the current fetch to finish.")}
 
-  def handle_event("fetch", %{"source" => source, "scope" => scope}, socket) do
+  def handle_event("fetch", %{"source" => source, "scope" => scope} = params, socket) do
     if Map.has_key?(socket.assigns.sources, source) do
       show = socket.assigns.show
       shows = Admin.get_all_shows()
@@ -263,9 +264,14 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
          progress: nil
        )
        |> start_async(:details, fn ->
-         ShowEnrichment.fetch(show, shows, source, scope, fn current, total ->
-           send(parent, {:details_progress, current, total})
-         end)
+         ShowEnrichment.fetch(
+           show,
+           shows,
+           source,
+           scope,
+           fn current, total -> send(parent, {:details_progress, current, total}) end,
+           search_saved_trailers: params["search_saved_trailers"] == "1"
+         )
        end)}
     else
       {:noreply, assign(socket, error: "Select a supported nomination source.")}

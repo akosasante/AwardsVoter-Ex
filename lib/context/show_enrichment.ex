@@ -72,9 +72,9 @@ defmodule AwardsVoter.Context.ShowEnrichment do
     }
   end
 
-  def fetch(show, shows, source_key, scope, progress \\ fn _, _ -> :ok end)
+  def fetch(show, shows, source_key, scope, progress \\ fn _, _ -> :ok end, opts \\ [])
 
-  def fetch(show, _shows, source_key, scope, progress)
+  def fetch(show, _shows, source_key, scope, progress, _opts)
       when source_key in ["wikidata-awards", "tmdb-movie", "tmdb-tv", "igdb-games"] do
     with {:ok, categories} <- scope_categories(show, scope) do
       total = length(categories)
@@ -101,7 +101,7 @@ defmodule AwardsVoter.Context.ShowEnrichment do
     end
   end
 
-  def fetch(show, _shows, source_key, scope, progress)
+  def fetch(show, _shows, source_key, scope, progress, opts)
       when source_key in ["movie-trailers", "game-trailers"] do
     with {:ok, categories} <- scope_categories(show, scope) do
       source = Map.fetch!(trailer_sources(), source_key)
@@ -110,20 +110,28 @@ defmodule AwardsVoter.Context.ShowEnrichment do
       {results, state} =
         categories
         |> Enum.with_index(1)
-        |> Enum.map_reduce(%{requests: 0, cache_hits: 0, error: nil, skipped: 0}, fn {category,
-                                                                                      index},
-                                                                                     state ->
-          progress.(index, total)
+        |> Enum.map_reduce(
+          %{
+            requests: 0,
+            cache_hits: 0,
+            saved_hits: 0,
+            error: nil,
+            skipped: 0,
+            search_saved: Keyword.get(opts, :search_saved_trailers, false)
+          },
+          fn {category, index}, state ->
+            progress.(index, total)
 
-          trailer_category(category, scope, source.medium, state)
-        end)
+            trailer_category(show, category, scope, source.medium, state)
+          end
+        )
 
       {:ok,
        %{source: source, categories: results, music_state: initial_state(), trailer_state: state}}
     end
   end
 
-  def fetch(show, shows, source_key, scope, progress) do
+  def fetch(show, shows, source_key, scope, progress, _opts) do
     with {:ok, categories} <- scope_categories(show, scope),
          {:ok, nominations} <- fetcher().fetch(source_key) do
       total = length(categories)
@@ -256,17 +264,30 @@ defmodule AwardsVoter.Context.ShowEnrichment do
 
   defp scoped_contestants(category, _scope), do: category.contestants
 
-  defp trailer_category(category, scope, medium, state) do
+  defp trailer_category(show, category, scope, medium, state) do
     {nominees, state} =
       category
       |> scoped_contestants(scope)
-      |> Enum.map_reduce(state, &trailer_nominee(&1, medium, &2))
+      |> Enum.map_reduce(state, &trailer_nominee(show, category, &1, medium, &2))
 
     {%{category: category, descriptions: [], source_missing: false, contestants: nominees}, state}
   end
 
-  defp trailer_nominee(contestant, medium, state) do
-    {trailers, error, state} = trailer_search(contestant.name, medium, state)
+  defp trailer_nominee(show, category, contestant, medium, state) do
+    saved = saved_trailers(show, category, contestant)
+    state = if saved == [], do: state, else: %{state | saved_hits: state.saved_hits + 1}
+
+    {searched, error, state} =
+      if saved != [] and not state.search_saved do
+        {[], nil, state}
+      else
+        trailer_search(contestant.name, medium, state)
+      end
+
+    trailers =
+      Enum.uniq_by(saved ++ searched, fn candidate ->
+        YouTubeSearch.embed_url(candidate.url)
+      end)
 
     {%{
        contestant: contestant,
@@ -277,6 +298,25 @@ defmodule AwardsVoter.Context.ShowEnrichment do
        error: error,
        trailers: trailers
      }, state}
+  end
+
+  defp saved_trailers(show, category, contestant) do
+    show.categories
+    |> Enum.reject(&(&1.id == category.id))
+    |> Enum.flat_map(fn other_category ->
+      other_category.contestants
+      |> Enum.filter(fn other ->
+        String.downcase(String.trim(other.name)) == String.downcase(String.trim(contestant.name)) and
+          match?({:ok, _}, YouTubeSearch.embed_url(other.youtube_url))
+      end)
+      |> Enum.map(fn other ->
+        %{
+          title: "Previously saved for #{other.name}",
+          channel: "Category: #{other_category.name}",
+          url: other.youtube_url
+        }
+      end)
+    end)
   end
 
   defp trailer_search(title, medium, state) do

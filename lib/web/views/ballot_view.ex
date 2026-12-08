@@ -5,6 +5,7 @@ defmodule AwardsVoter.Web.BallotView do
   alias AwardsVoter.Context.Models.Show
   alias AwardsVoter.Context.Models.Contestant
   alias AwardsVoter.Context.MusicSearch
+  alias AwardsVoter.Context.YouTubeSearch
 
   # users can still enter their votes up to 10 minutes after the starting time of the show
   @buffer_airdate_duration 60 * 10
@@ -78,11 +79,9 @@ defmodule AwardsVoter.Web.BallotView do
   end
 
   def format_youtube_url(youtube_url) do
-    if String.contains?(youtube_url, "/embed") do
-      youtube_url
-    else
-      [video_id] = Regex.run(~r/watch\?v=(.*)/, youtube_url, capture: :all_but_first)
-      "https://www.youtube.com/embed/#{video_id}"
+    case YouTubeSearch.embed_url(youtube_url) do
+      {:ok, url} -> url
+      {:error, _} -> nil
     end
   end
 
