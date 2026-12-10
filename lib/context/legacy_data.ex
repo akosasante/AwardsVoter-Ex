@@ -40,16 +40,19 @@ defmodule AwardsVoter.Context.LegacyData do
          report.orphan_ballots + report.invalid_winners + report.invalid_votes > 0,
        do: raise("Resolve the reported data issues before importing.")
 
-    AwardsVoter.Context.Entities.transaction(fn ->
-      if Repo.exists?(AwardsVoter.Context.Tables.ShowTable),
-        do: Repo.rollback("Normalized shows already exist; import was not repeated.")
+    AwardsVoter.Context.Entities.transaction(
+      fn ->
+        if Repo.exists?(AwardsVoter.Context.Tables.ShowTable),
+          do: Repo.rollback("Normalized shows already exist; import was not repeated.")
 
-      Enum.each(rows("shows"), &import_show!/1)
-      Enum.each(rows("ballots"), &import_ballot!/1)
+        Enum.each(rows("shows"), &import_show!/1)
+        Enum.each(rows("ballots"), &import_ballot!/1)
 
-      verify!()
-      report
-    end)
+        verify!()
+        report
+      end,
+      timeout: 120_000
+    )
   end
 
   def verify! do

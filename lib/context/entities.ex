@@ -21,11 +21,14 @@ defmodule AwardsVoter.Context.Entities do
   def kinds, do: @kinds
   def fields, do: @fields
 
-  def transaction(fun) do
-    Repo.transaction(fn ->
-      Repo.query!("SELECT pg_advisory_xact_lock(hashtext($1))", ["awardsvoter-catalog"])
-      fun.()
-    end)
+  def transaction(fun, opts \\ []) do
+    Repo.transaction(
+      fn ->
+        Repo.query!("SELECT pg_advisory_xact_lock(hashtext($1))", ["awardsvoter-catalog"])
+        fun.()
+      end,
+      opts
+    )
   end
 
   def details(%EntityRevision{} = revision), do: Map.take(revision, @fields)

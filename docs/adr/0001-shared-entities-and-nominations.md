@@ -119,12 +119,14 @@ Legacy JSON tables are retained for verification only.
 
 For production, enable maintenance and scale the old application to zero before
 taking the final backup: the old release cannot use the normalized schema.
-Deploy the new release while replicas remain at zero. Run migrations, the
-one-time import, and verification in a Repo-only process using the production
-database over SSL; do not start the endpoint or enrichment worker until import
-succeeds. Restore the previous replica count and disable maintenance only after
-the new release is healthy and public/admin checks pass. Ordinary rolling
-migrations are not safe for this transition.
+Deploy under maintenance, then check the replica count: Gigalixir can restore
+one replica during deployment, so scale it back to zero before importing.
+Run migrations, the one-time import, and verification in a Repo-only process
+using the production database over SSL. The import transaction has a bounded
+120-second timeout rather than the default 15 seconds; ordinary catalog writes
+retain their default timeout. Restore the previous replica count and disable
+maintenance only after the new release is healthy and public/admin checks pass.
+Ordinary rolling migrations are not safe for this transition.
 
 Keep the backup securely outside the repository. Recovery means restoring
 to a separate database and deliberately switching back; the destructive
