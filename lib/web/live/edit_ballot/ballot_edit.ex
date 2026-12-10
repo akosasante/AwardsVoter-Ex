@@ -2,15 +2,16 @@ defmodule AwardsVoter.Web.BallotEdit do
   use AwardsVoter.Web, :live_view
   on_mount {AwardsVoter.Web.PublicShowAccess, :ballot_vote}
 
-  alias AwardsVoter.Context.Ballots
   alias AwardsVoter.Context.Admin
+  alias AwardsVoter.Context.Ballots
   alias AwardsVoter.Context.MusicSearch
+  alias AwardsVoter.Web.BallotView
   alias AwardsVoter.Web.Router.Helpers, as: Routes
 
   # users can still enter their votes up to 10 minutes after the starting time of the show
 
   def render(assigns) do
-    AwardsVoter.Web.BallotView.render("edit_ballot.html", assigns)
+    BallotView.render("edit_ballot.html", assigns)
   end
 
   def mount(%{"id" => ballot_id}, _session, socket) do
@@ -164,7 +165,7 @@ defmodule AwardsVoter.Web.BallotEdit do
     if category &&
          Enum.any?(
            category.contestants,
-           &(AwardsVoter.Web.BallotView.wikipedia_frame_url(&1) == value)
+           &(BallotView.wikipedia_frame_url(&1) == value)
          ) do
       {:noreply,
        assign(socket, show_modal: true, show_modal_type: "wikipedia", show_modal_content: value)}
@@ -180,7 +181,7 @@ defmodule AwardsVoter.Web.BallotEdit do
       ) do
     if category &&
          Enum.any?(category.contestants, fn contestant ->
-           AwardsVoter.Web.BallotView.format_youtube_url(contestant.youtube_url) == value
+           BallotView.format_youtube_url(contestant.youtube_url) == value
          end) do
       {:noreply,
        assign(socket, show_modal: true, show_modal_type: "youtube", show_modal_content: value)}
@@ -191,17 +192,33 @@ defmodule AwardsVoter.Web.BallotEdit do
 
   def handle_event(
         "show_modal",
-        %{"show_modal_type" => "music", "show_modal_content" => value},
-        socket
+        %{
+          "show_modal_type" => "music",
+          "show_modal_content" => value,
+          "contestant_id" => contestant_id
+        },
+        %{assigns: %{current_category: category}} = socket
       ) do
-    case MusicSearch.player_url(value) do
-      {:ok, url} ->
-        {:noreply,
-         assign(socket, show_modal: true, show_modal_type: "music", show_modal_content: url)}
-
-      {:error, _} ->
+    with true <- not is_nil(category),
+         contestant when not is_nil(contestant) <-
+           Admin.get_contestant_by_id(category, contestant_id),
+         {:ok, url} <- MusicSearch.player_url(value),
+         ^url <- MusicSearch.player(contestant) do
+      {:noreply,
+       assign(socket,
+         show_modal: true,
+         show_modal_type: "music",
+         show_modal_content: url,
+         show_modal_music_link: BallotView.music_link(contestant)
+       )}
+    else
+      _ ->
         {:noreply, put_flash(socket, :error, "This music player URL is invalid.")}
     end
+  end
+
+  def handle_event("show_modal", %{"show_modal_type" => "music"}, socket) do
+    {:noreply, put_flash(socket, :error, "This music player URL is invalid.")}
   end
 
   def handle_event(

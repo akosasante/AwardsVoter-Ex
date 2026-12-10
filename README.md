@@ -82,7 +82,9 @@ video** button on mobile and desktop.
 On a show's admin page, search and expand categories to see nominees and winner
 controls. **Preview ballot** opens the saved show in an admin-only ballot:
 selections and the preview summary are temporary and never counted or saved.
-Wikipedia can open in a modal, with a link if the page cannot be embedded.
+Ballot cards group each nominee's media and achievements below the voting
+button. Image credits and achievements can be expanded; media players and
+Wikipedia open in a modal with an external link when available.
 
 Publication and voting are separate settings in **Edit Show**. New shows start
 unpublished. Published shows appear on the home page; when voting is disabled,

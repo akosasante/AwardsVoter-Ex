@@ -1,5 +1,5 @@
 <%= if @preview do %>
-    <div role="status" class="p-4 bg-yellow-100 text-left">
+    <div role="status" class="relative z-10 p-4 bg-yellow-300 shadow-sm text-left">
         <strong>Admin ballot preview</strong> — selections are temporary and will not be saved or counted.
         <a class="text-blue-700 underline ml-3" href="/admin/shows/<%= @show.id %>">Back to show</a>
     </div>
@@ -21,8 +21,8 @@
 <% else %>
 <%= if @current_category do %>
 <section class="flex flex-row">
-    <aside class="p-4 mr-4 bg-yellow-100 sticky left-0 shadow-sm flex-grow-0 flex-shrink-0 hidden md:block" style="margin-top: -15vh; shape-outside: border-box; border-top-right-radius: 50%; border-bottom-right-radius: 50%; flex-basis: 25vw">
-        <ul class="break-word w-9/12 p-4 flex flex-col justify-evenly h-full">
+    <aside class="p-4 mr-4 bg-yellow-100 shadow-sm flex-grow-0 flex-shrink-0 hidden md:block" style="flex-basis: 25vw">
+        <ul class="p-4">
             <%= for category <- @show.categories do %>
                 <li class="mb-1 cursor-pointer hover:text-yellow-500 text-left">
                     <a href="<%= ballot_category_path(@socket, @preview, @show, @original_ballot, category) %>" data-phx-link="patch" data-phx-link-state="push" class="<%= if category.name == @current_category.name, do: "font-bold" %>"><%= category.name %></a>
@@ -33,59 +33,72 @@
     </aside>
     <main role="main" class="text-gray-800 mt-4 md:mt-28 text-left" style="margin-left: 5%">
         <h1 class="font-bold text-left text-gray-900 text-xl w-full md:w-9/12 <%= if !is_nil(@current_category.description), do: "mb-2", else: "mb-4" %>">Who do you think will win <%= @current_category.name %>?</h1>
-        <h2 class="font-bold text-lg text-gray-600 md:hidden mb-4">Tap on the picture or nominee name to select your vote; the selected vote will be highlighted in yellow.</h2>
+        <p class="text-sm text-gray-600 mb-4">Select a nominee to vote. Your selection is highlighted in yellow.</p>
         <%= if !is_nil(@current_category.description) do %>
         <details class="mb-4 cursor-pointer w-full md:w-9/12">
             <summary class="font-bold">Category Description</summary>
             <p><%= @current_category.description %></p>
         </details>
         <% end %>
-        <div class="flex flex-col mb-4 justify-evenly text-lg w-11/12 md:w-9/12" >
+        <div class="flex flex-col mb-4 w-11/12 md:w-9/12">
             <%= for contestant <- @current_category.contestants do %>
-                <div phx-click="update_vote" phx-value-vote="<%= contestant.id %>" class="cursor-pointer flex flex-col md:flex-row mb-4 bg-white rounded justify-center items-center <%= if matching_contestant?(@vote_map, @current_category, contestant) do %> bg-yellow-200 <% end %>">
-                    <aside class="mr-6 ml-2">
+                <article id="nominee-<%= contestant.id %>" class="relative mb-3 rounded border shadow-sm <%= if matching_contestant?(@vote_map, @current_category, contestant), do: "bg-yellow-200 border-yellow-600", else: "bg-white border-gray-200" %>">
+                    <button type="button" phx-click="update_vote" phx-value-vote="<%= contestant.id %>" aria-pressed="<%= matching_contestant?(@vote_map, @current_category, contestant) %>" class="w-full flex items-center text-left p-3 rounded-t border-b border-gray-200 hover:bg-yellow-100 focus:outline-none focus:ring-2 focus:ring-yellow-600 <%= if matching_contestant?(@vote_map, @current_category, contestant), do: "bg-yellow-200", else: "bg-gray-50" %>">
                         <%= if url = sourced_image_url(contestant) do %>
-                        <div class="h-[150px] w-[120px] flex items-center justify-center bg-white">
-                            <img src="<%= url %>" alt="<%= contestant.name %> cover or poster" loading="lazy" class="max-h-[150px] max-w-[120px] object-contain">
-                        </div>
+                        <img src="<%= url %>" alt="" loading="lazy" width="64" height="80" class="h-20 w-16 object-contain flex-shrink-0 mr-3">
+                        <% end %>
+                        <span><span class="block font-bold text-base"><%= contestant.name %></span><%= if contestant.description do %><span class="mt-1 hidden md:block text-sm font-normal"><%= contestant.description %></span><% end %></span>
+                        <span class="ml-auto pl-3 text-sm font-bold text-yellow-800 whitespace-nowrap"><%= if matching_contestant?(@vote_map, @current_category, contestant), do: "✓ Selected", else: "○ Select" %></span>
+                    </button>
+                    <div class="px-3 pb-3 text-sm">
+                        <div class="flex flex-wrap items-center gap-2 mt-1">
+                        <%= if contestant.billboard_stats || (contestant.sourced_achievements || []) != [] do %>
+                          <details class="nominee-achievements">
+                            <summary title="View achievements for <%= contestant.name %>" aria-label="View achievements for <%= contestant.name %>" class="cursor-pointer flex items-center p-2 rounded border border-gray-300 text-blue-700 hover:bg-gray-100 focus:ring-2 focus:ring-yellow-600"><svg aria-hidden="true" width="20" height="20" class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor"><path d="M3 3h2v16h16v2H3zm5 9h3v5H8zm5-5h3v10h-3zm5 3h3v7h-3z"></path></svg><span class="ml-1 font-semibold">Achievements</span></summary>
+                            <div class="absolute left-0 right-0 top-full z-20 p-4 bg-white border border-gray-300 rounded shadow-lg">
+                              <h3 class="font-bold mb-2">Achievements</h3>
+                              <%= if contestant.billboard_stats do %><p class="mb-2"><%= contestant.billboard_stats %></p><% end %>
+                              <%= for fact <- contestant.sourced_achievements || [] do %>
+                                <p class="mb-1"><%= fact["metric"] %>: <%= fact["value"] %>
+                                  <%= if url = achievement_url(fact["source_url"]) do %>
+                                    (<a href="<%= url %>" target="_blank" rel="noopener noreferrer" title="<%= if fact["retrieved_at"], do: "Retrieved #{fact["retrieved_at"]}" %>" class="text-blue-700 underline"><%= fact["provider"] %></a><%= if fact["provider"] == "Wikipedia" do %>, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">CC BY-SA 4.0</a><% end %><%= if @preview && fact["retrieved_at"], do: ", retrieved #{fact["retrieved_at"]}" %>)
+                                  <% end %>
+                                </p>
+                              <% end %>
+                            </div>
+                          </details>
+                        <% end %>
+                        <%= if url = format_youtube_url(contestant.youtube_url) do %>
+                          <button type="button" phx-click="show_modal" phx-value-show_modal_type="youtube" phx-value-show_modal_content="<%= url %>" title="Watch video for <%= contestant.name %>" class="p-2 rounded border border-gray-300 text-blue-700 hover:bg-gray-100 focus:ring-2 focus:ring-yellow-600"><svg aria-hidden="true" width="20" height="20" class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"></path></svg><span class="sr-only">Watch video for <%= contestant.name %></span></button>
+                        <% end %>
+                        <%= if url = wikipedia_frame_url(contestant) do %>
+                          <button type="button" phx-click="show_modal" phx-value-show_modal_type="wikipedia" phx-value-show_modal_content="<%= url %>" title="View Wikipedia for <%= contestant.name %>" class="p-2 rounded border border-gray-300 text-blue-700 font-bold hover:bg-gray-100 focus:ring-2 focus:ring-yellow-600"><span aria-hidden="true" class="block h-5 w-5 text-center">W</span><span class="sr-only">View Wikipedia for <%= contestant.name %></span></button>
                         <% else %>
-                        <div class="h-[150px] w-[120px]"></div>
+                        <%= if url = wikipedia_link(contestant) do %>
+                          <a href="<%= url %>" target="_blank" rel="noopener noreferrer" title="Open Wikipedia for <%= contestant.name %> in a new tab" class="p-2 rounded border border-gray-300 text-blue-700 font-bold hover:bg-gray-100 focus:ring-2 focus:ring-yellow-600"><span aria-hidden="true" class="block h-5 text-center">W ↗</span><span class="sr-only">Open Wikipedia for <%= contestant.name %> in a new tab</span></a>
                         <% end %>
-                    </aside>
-                    <section class="flex-1 mx-2 md:mx-6 my-4">
-                        <p class="md:text-center font-bold"><%= contestant.name %></p>
-                        <%= if contestant.description do %><p class="mt-2 hidden md:block"><%= contestant.description %></p><% end %>
-                        <%= if contestant.billboard_stats do %><p class="mt-2"><strong>Achievements:</strong> <%= contestant.billboard_stats %></p><% end %>
-                        <%= if url = metacritic_url(contestant.metacritic_url) do %><p class="mt-2"><a href="<%= url %>" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">Open Metacritic</a></p><% end %>
-                        <%= if contestant.sourced_image do %>
+                        <% end %>
+                        <%= if player = music_player(contestant) do %>
+                          <button type="button" phx-click="show_modal" phx-value-show_modal_type="music" phx-value-show_modal_content="<%= player %>" phx-value-contestant_id="<%= contestant.id %>" title="Play music preview for <%= contestant.name %>" class="p-2 rounded border border-gray-300 text-blue-700 hover:bg-gray-100 focus:ring-2 focus:ring-yellow-600"><svg aria-hidden="true" width="20" height="20" class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3v12.3A4 4 0 1 0 14 19V8h6V3z"></path></svg><span class="sr-only">Play music preview for <%= contestant.name %></span></button>
+                        <% else %>
+                        <%= if link = music_link(contestant) do %>
+                          <a href="<%= link.url %>" target="_blank" rel="noopener noreferrer" title="<%= link.label %>" class="p-2 rounded border border-gray-300 text-blue-700 hover:bg-gray-100 focus:ring-2 focus:ring-yellow-600"><span aria-hidden="true" class="block h-5 text-center">♫ ↗</span><span class="sr-only"><%= link.label %></span></a>
+                        <% end %>
+                        <% end %>
+                        <%= if url = metacritic_url(contestant.metacritic_url) do %>
+                          <a href="<%= url %>" target="_blank" rel="noopener noreferrer" title="Open Metacritic for <%= contestant.name %>" class="p-2 rounded border border-gray-300 text-blue-700 font-bold hover:bg-gray-100 focus:ring-2 focus:ring-yellow-600"><span aria-hidden="true" class="block h-5 text-center">M ↗</span><span class="sr-only">Open Metacritic for <%= contestant.name %></span></a>
+                        <% end %>
+                        </div>
+                        <%= if contestant.sourced_image && sourced_image_url(contestant) do %>
                         <%= if url = achievement_url(contestant.sourced_image["source_url"]) do %>
-                        <p class="mt-2 text-sm">Image source: <a href="<%= url %>" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline"><%= contestant.sourced_image["attribution"] || contestant.sourced_image["provider"] %></a><%= if contestant.sourced_image["retrieved_at"], do: ", retrieved #{contestant.sourced_image["retrieved_at"]}" %></p>
+                          <details class="mt-1 text-xs text-gray-600">
+                            <summary class="cursor-pointer">Image credit</summary>
+                            <p>Image source: <a href="<%= url %>" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline"><%= contestant.sourced_image["attribution"] || contestant.sourced_image["provider"] %></a><%= if contestant.sourced_image["retrieved_at"], do: ", retrieved #{contestant.sourced_image["retrieved_at"]}" %></p>
+                          </details>
                         <% end %>
                         <% end %>
-                    </section>
-                </div>
-                <%= if url = format_youtube_url(contestant.youtube_url) do %>
-                  <button type="button" phx-click="show_modal" phx-value-show_modal_type="youtube" phx-value-show_modal_content="<%= url %>" class="text-blue-700 border-b border-blue-700 font-semibold mb-4 text-left">Watch video for <%= contestant.name %></button>
-                <% end %>
-                <%= for fact <- contestant.sourced_achievements || [] do %>
-                  <p class="mb-4"><%= fact["metric"] %>: <%= fact["value"] %>
-                    <%= if url = achievement_url(fact["source_url"]) do %>
-                      (<a href="<%= url %>" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline"><%= fact["provider"] %></a><%= if fact["provider"] == "Wikipedia" do %>, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">CC BY-SA 4.0</a><% end %>, retrieved <%= fact["retrieved_at"] %>)
-                    <% end %>
-                  </p>
-                <% end %>
-                <%= if url = wikipedia_link(contestant) do %>
-                    <a href="<%= url %>" target="_blank" rel="noopener noreferrer" class="text-blue-700 border-b border-blue-700 font-semibold mb-4">Open Wikipedia for <%= contestant.name %></a>
-                <% end %>
-                <%= if url = wikipedia_frame_url(contestant) do %>
-                    <button type="button" phx-click="show_modal" phx-value-show_modal_type="wikipedia" phx-value-show_modal_content="<%= url %>" class="text-blue-700 border-b border-blue-700 font-semibold mb-4 text-left">View Wikipedia for <%= contestant.name %></button>
-                <% end %>
-                <%= if player = music_player(contestant) do %>
-                    <button type="button" phx-click="show_modal" phx-value-show_modal_type="music" phx-value-show_modal_content="<%= player %>" class="text-blue-700 border-b border-blue-700 font-semibold mb-4 text-left">Play music preview for <%= contestant.name %></button>
-                <% end %>
-                <%= if link = music_link(contestant) do %>
-                    <a href="<%= link.url %>" target="_blank" rel="noopener noreferrer" class="text-blue-700 border-b border-blue-700 font-semibold mb-4"><%= link.label %></a>
-                <% end %>
+                    </div>
+                </article>
              <% end %>
         </div>
         <%= if @show_modal do %>
@@ -99,6 +112,7 @@
                 <%= if (@show_modal_type == "youtube" or @show_modal_type == "spotify" or @show_modal_type == "music") && @show_modal_content do %>
                 <iframe title="Media player" class="mx-auto max-w-full" width="840" height="473" src="<%= @show_modal_content %>" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowtransparency allowfullscreen></iframe>
                 <%= if @show_modal_type == "youtube" do %><a href="<%= @show_modal_content %>" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">Open video in a new tab if it does not load</a><% end %>
+                <%= if @show_modal_type == "music" && @show_modal_music_link do %><a href="<%= @show_modal_music_link.url %>" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline"><%= @show_modal_music_link.label %></a><% end %>
                 <% end %>
             </div>
         </div>

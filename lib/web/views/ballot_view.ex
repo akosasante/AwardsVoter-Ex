@@ -19,8 +19,28 @@ defmodule AwardsVoter.Web.BallotView do
 
   def music_link(contestant) do
     case MusicSearch.listening_link(contestant.music_url, contestant.music_label) do
-      {:ok, link} -> link
-      {:error, _} -> nil
+      {:ok, %{url: "https://song.link/" <> _} = link} -> link
+      {:ok, link} -> spotify_listening_link(contestant) || link
+      {:error, _} -> spotify_listening_link(contestant)
+    end
+  end
+
+  defp spotify_listening_link(contestant) do
+    case MusicSearch.player(contestant) do
+      "https://open.spotify.com/embed/track/" <> id ->
+        %{
+          url: "https://song.link/https://open.spotify.com/track/" <> id,
+          label: "Listen on Songlink"
+        }
+
+      "https://open.spotify.com/embed/album/" <> id ->
+        %{
+          url: "https://song.link/https://open.spotify.com/album/" <> id,
+          label: "Listen on Songlink"
+        }
+
+      _ ->
+        nil
     end
   end
 

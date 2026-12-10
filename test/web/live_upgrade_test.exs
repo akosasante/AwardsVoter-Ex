@@ -63,15 +63,16 @@ defmodule AwardsVoter.Web.LiveUpgradeTest do
     {:ok, ballot_view, _html} = live(conn, "/ballots/#{ballot.id}/edit?#{query}")
 
     assert has_element?(ballot_view, ~s(a[href="#{artist_url}"]), "View artist on Apple Music")
-    assert has_element?(ballot_view, ~s(a[href="#{wiki_url}"][target="_blank"]), "Open Wikipedia")
-    refute has_element?(ballot_view, ~s([phx-click="update_vote"] a[href="#{wiki_url}"]))
-    refute has_element?(ballot_view, ~s|a[href="javascript:alert(1)"]|)
 
     assert has_element?(
              ballot_view,
-             ~s(a[href="https://song.link/#{song_url}"]),
-             "Example - Artist"
+             ~s(button[phx-value-show_modal_type="wikipedia"][phx-value-show_modal_content="#{wiki_url}"])
            )
+
+    refute has_element?(ballot_view, ~s([phx-click="update_vote"] a[href="#{wiki_url}"]))
+    refute has_element?(ballot_view, ~s|a[href="javascript:alert(1)"]|)
+
+    refute has_element?(ballot_view, ~s(a[href="https://song.link/#{song_url}"]))
 
     refute has_element?(ballot_view, ~s([phx-click="update_vote"] a[href="#{artist_url}"]))
     refute has_element?(ballot_view, ~s([phx-click="update_vote"] button))
@@ -85,6 +86,12 @@ defmodule AwardsVoter.Web.LiveUpgradeTest do
     assert has_element?(
              ballot_view,
              ~s(iframe[src="https://embed.music.apple.com/us/song/example/456"])
+           )
+
+    assert has_element?(
+             ballot_view,
+             ~s(a[href="https://song.link/#{song_url}"]),
+             "Example - Artist"
            )
   end
 
@@ -189,7 +196,29 @@ defmodule AwardsVoter.Web.LiveUpgradeTest do
 
     assert has_element?(view, ~s(button[phx-value-show_modal_content="#{url}"]))
     render_click(view, "show_modal", %{"show_modal_type" => "music", "show_modal_content" => url})
+    refute has_element?(view, "iframe[title='Media player']")
+
+    render_click(view, "show_modal", %{
+      "show_modal_type" => "music",
+      "show_modal_content" => url,
+      "contestant_id" => Ecto.UUID.generate()
+    })
+
+    refute has_element?(view, "iframe[title='Media player']")
+
+    render_click(view, "show_modal", %{
+      "show_modal_type" => "music",
+      "show_modal_content" => url,
+      "contestant_id" => nominee.id
+    })
+
     assert has_element?(view, ~s(iframe[src="#{url}"]))
+
+    assert has_element?(
+             view,
+             "a[href='https://song.link/https://open.spotify.com/track/6s64FyS9n0XYbGMLH3LOWU']"
+           )
+
     refute render(view) =~ "bg-yellow-200"
   end
 

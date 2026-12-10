@@ -116,6 +116,14 @@
   display: none;
 }
 
+.nominee-achievements > summary {
+  list-style: none;
+}
+
+.nominee-achievements > summary::-webkit-details-marker {
+  display: none;
+}
+
 a {
   text-decoration: none !important;
 }

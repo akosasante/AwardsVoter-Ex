@@ -66,9 +66,10 @@ defmodule AwardsVoter.Web.BallotPreviewTest do
     assert html =~ "Admin ballot preview"
     nominee = hd(category.contestants)
     assert html =~ nominee.billboard_stats
-    assert has_element?(view, "a[href='#{nominee.wiki_url}']")
+    refute has_element?(view, "#nominee-#{nominee.id} a[href='#{nominee.wiki_url}']")
     view |> element("button", "View Wikipedia for #{nominee.name}") |> render_click()
     assert has_element?(view, "iframe[title='Wikipedia article'][src='#{nominee.wiki_url}']")
+    assert has_element?(view, "a[href='#{nominee.wiki_url}']", "Open article")
     render_click(view, "close_modal", %{})
     render_click(view, "update_vote", %{"vote" => nominee.id})
     render_click(view, "next_category", %{"category" => category.id})
@@ -111,6 +112,89 @@ defmodule AwardsVoter.Web.BallotPreviewTest do
     assert render(view) =~ "Not selected"
     assert ShowTable.get(show.id) == show
     assert Ballots.fetch_ballots_for_show(show.id) == []
+  end
+
+  test "compact ballot cards keep actions and source details separate from voting", %{
+    conn: conn,
+    admin: admin,
+    show: show,
+    category: category
+  } do
+    image = %{
+      "provider" => "IGDB",
+      "source_url" => "https://www.igdb.com/games/example-game",
+      "source_id" => "IGDB:game:7:cover",
+      "retrieved_at" => "2026-12-07T00:00:00Z",
+      "image_url" => "https://images.igdb.com/igdb/image/upload/t_cover_big/co123.jpg",
+      "attribution" => "IGDB game cover"
+    }
+
+    [nominee, without_image | others] = category.contestants
+
+    nominee = %{
+      nominee
+      | image_url: image["image_url"],
+        sourced_image: image,
+        sourced_achievements: [
+          %{
+            "metric" => "Box office",
+            "value" => "$2 million",
+            "provider" => "Wikipedia",
+            "source_url" => "https://en.wikipedia.org/w/index.php?oldid=456",
+            "retrieved_at" => "2026-12-07T00:00:00Z"
+          }
+        ]
+    }
+
+    category = %{
+      category
+      | contestants: [
+          nominee,
+          %{without_image | image_url: nil, wiki_url: "http://example.org/article"} | others
+        ]
+    }
+
+    [_ | remaining_categories] = show.categories
+
+    show = %{
+      show
+      | published?: true,
+        voting_enabled?: true,
+        categories: [category | remaining_categories]
+    }
+
+    :ok = ShowTable.save([{show.id, show}])
+    ballot = build(:ballot, show_id: show.id, votes: [])
+    :ok = BallotTable.save([{ballot.id, ballot}])
+
+    {:ok, view, _} = live(conn, "/ballots/#{ballot.id}/edit")
+    card = "#nominee-#{nominee.id}"
+    vote = "#{card} button[phx-click='update_vote']"
+    assert has_element?(view, "#{vote}[aria-pressed='false']", "Select")
+    assert has_element?(view, "#{card} img[src='#{image["image_url"]}']")
+    refute has_element?(view, "#nominee-#{without_image.id} img")
+    assert has_element?(view, "#nominee-#{without_image.id} a[href='http://example.org/article']")
+    refute has_element?(view, "#{card} a[href='#{nominee.wiki_url}']")
+    assert has_element?(view, "#{card} details.nominee-achievements:not([open])", "Box office")
+    assert has_element?(view, "#{card} details.nominee-achievements summary", "Achievements")
+
+    assert has_element?(
+             view,
+             "#{card} details.nominee-achievements a[href*='creativecommons.org']"
+           )
+
+    assert has_element?(view, "#{card} details:not([open]) a[href='#{image["source_url"]}']")
+    assert has_element?(view, "#{card} button[title^='Watch video'] svg[width='20'][height='20']")
+    refute has_element?(view, "#{vote} button, #{vote} a")
+
+    view |> element("#{card} button[phx-value-show_modal_type='youtube']") |> render_click()
+    assert has_element?(view, "#{vote}[aria-pressed='false']")
+    render_click(view, "close_modal", %{})
+    view |> element(vote) |> render_click()
+    assert has_element?(view, "#{vote}[aria-pressed='true']", "Selected")
+
+    {:ok, preview, _} = live(admin, "/admin/shows/#{show.id}/preview")
+    assert has_element?(preview, "#{card} details:not([open]) a[href='#{image["source_url"]}']")
   end
 
   test "malformed saved video URLs do not break preview", %{admin: admin, show: show} do
