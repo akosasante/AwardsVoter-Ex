@@ -58,13 +58,11 @@ defmodule AwardsVoter.Web.AdminNominationImportTest do
     assert has_element?(view, ~s(input[name="selected[]"][value="Record of the Year"][checked]))
     refute has_element?(view, ~s(input[name="selected[]"][value="Another Category"][checked]))
 
-    view
-    |> form("#nomination-review",
-      name: "69th Annual Grammy Awards",
-      air_datetime: "2027-02-08T00:00",
-      selected: ["Another Category"]
-    )
-    |> render_submit()
+    render_submit(view, "create", %{
+      "name" => "69th Annual Grammy Awards",
+      "air_datetime" => "2027-02-08T00:00",
+      "selected" => ["Another Category"]
+    })
 
     assert {"/admin/shows/" <> id, _flash} = assert_redirect(view)
     show = ShowTable.get(id)

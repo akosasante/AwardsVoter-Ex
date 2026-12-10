@@ -2,13 +2,9 @@ defmodule AwardsVoter.Web.BallotView do
   use AwardsVoter.Web, :view
 
   alias AwardsVoter.Context.Models.Vote
-  alias AwardsVoter.Context.Models.Show
   alias AwardsVoter.Context.Models.Contestant
   alias AwardsVoter.Context.MusicSearch
   alias AwardsVoter.Context.YouTubeSearch
-
-  # users can still enter their votes up to 10 minutes after the starting time of the show
-  @buffer_airdate_duration 60 * 10
 
   def matching_contestant?(vote_map, category, contestant) do
     Map.get(vote_map, category.id) == contestant.id
@@ -69,22 +65,6 @@ defmodule AwardsVoter.Web.BallotView do
     in_vote_map or in_ballot
   end
 
-  def format_datetime_string(datetime_string) do
-    {:ok, datetime, _utc_offset} = DateTime.from_iso8601(datetime_string <> ":00Z")
-
-    {:ok, %DateTime{year: year, month: month, day: day, hour: hour, minute: minute}} =
-      DateTime.from_naive(datetime, "America/Toronto", Tz.TimeZoneDatabase)
-
-    time =
-      if hour > 12 do
-        "#{hour - 12}:#{String.pad_leading("#{minute}", 2, "0")}PM"
-      else
-        "#{hour}:#{String.pad_leading("#{minute}", 2, "0")}AM"
-      end
-
-    "#{day}/#{month}/#{year} at #{time}"
-  end
-
   def format_youtube_url(youtube_url) do
     case YouTubeSearch.embed_url(youtube_url) do
       {:ok, url} -> url
@@ -109,14 +89,7 @@ defmodule AwardsVoter.Web.BallotView do
     end
   end
 
-  def airtime_is_valid(%Show{air_datetime: nil}), do: true
-
-  def airtime_is_valid(%Show{air_datetime: air_datetime}) do
-    {:ok, datetime, _utc_offset} = DateTime.from_iso8601(air_datetime <> ":00Z")
-    {:ok, datetime_est} = DateTime.from_naive(datetime, "America/Toronto", Tz.TimeZoneDatabase)
-    {:ok, now} = DateTime.now("America/Toronto", Tz.TimeZoneDatabase)
-    DateTime.diff(now, datetime_est) <= @buffer_airdate_duration
-  end
+  def airtime_is_valid(show), do: AwardsVoter.Context.ShowAirtime.voting_open?(show)
 
   def comparison_bg_color(category, ballot, other_ballot) do
     voted_for = get_voted_for_contestant(ballot, category)

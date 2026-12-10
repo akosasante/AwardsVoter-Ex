@@ -8,7 +8,7 @@
                 <p class="block rounded-b px-6 flex flex-col text-left justify-between leading-normal"><%= show.description %></p>
             <% end %>
             <%= if show.air_datetime do %>
-                <p class="m-0"><strong>Airs on: </strong><%= format_datetime_string(show.air_datetime) %></p>
+                <p class="m-0"><strong>Airs on: </strong><time datetime="<%= show.air_datetime %>:00Z" data-local-time><%= show.air_datetime %> UTC</time></p>
             <% end %>
             <div class="flex flex-row justify-center items-center">
                 <%= if show.voting_enabled? do %>

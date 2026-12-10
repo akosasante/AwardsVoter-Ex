@@ -3,7 +3,7 @@
   <div id="admin-show-overview" class="bg-white border border-gray-300 rounded-lg shadow-sm p-5 sm:p-6 my-4">
     <h1 class="text-2xl font-bold"><%= @show.name %></h1>
     <div class="flex flex-wrap items-center gap-3 mt-3">
-      <%= if @show.air_datetime do %><p class="text-sm text-gray-700">Airs on: <%= format_datetime_string(@show.air_datetime) %></p><% end %>
+      <%= if @show.air_datetime do %><p class="text-sm text-gray-700">Airs on: <time datetime="<%= @show.air_datetime %>:00Z" data-local-time><%= @show.air_datetime %> UTC</time></p><% end %>
       <span id="show-voting-status" class="inline-flex items-center rounded-full px-3 py-1 text-sm font-semibold <%= if @show.voting_enabled?, do: "bg-green-100 text-green-800", else: "bg-gray-100 text-gray-700" %>">
         Voting: <%= if @show.voting_enabled?, do: "Enabled", else: "Disabled" %>
       </span>

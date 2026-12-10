@@ -51,7 +51,11 @@ server after changing its environment. Do not commit or share secrets.
 On `/admin/shows`, choose **Fetch nominations** to review Wikipedia data for
 The Game Awards 2026 or the 69th Grammy Awards. Check nominees against the
 linked official source, select the desired categories, and enter an optional
-UTC air time. Suggestions are based on selected main categories and names used
+air time in your browser's time zone. Air times are stored in UTC and displayed
+in each viewer's browser time zone. JavaScript is required to edit air times;
+without it, displayed times remain labeled UTC. Existing stored timestamps are
+treated as UTC, so deadlines formerly interpreted as Toronto time may change.
+Suggestions are based on selected main categories and names used
 in earlier shows; they do not indicate televised categories. Pending categories
 cannot be selected. A new show starts with voting disabled; leaving its air
 time blank means voting has no automatic deadline. Possible existing shows are

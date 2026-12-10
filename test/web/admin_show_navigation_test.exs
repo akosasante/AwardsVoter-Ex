@@ -77,6 +77,20 @@ defmodule AwardsVoter.Web.AdminShowNavigationTest do
     assert ShowTable.get(show.id).subject_tags == []
   end
 
+  test "show editor persists the submitted UTC instant", %{conn: conn, show: show} do
+    {:ok, view, _} = live(conn, "/admin/shows/#{show.id}/edit")
+
+    render_submit(view, "save_show_details", %{
+      "show" => %{"air_datetime" => "2027-01-16T01:00"}
+    })
+
+    view |> element("button", "Save show") |> render_click()
+    assert ShowTable.get(show.id).air_datetime == "2027-01-16T01:00"
+
+    {:ok, view, _} = live(conn, "/admin/shows/#{show.id}")
+    assert has_element?(view, "time[datetime='2027-01-16T01:00:00Z']", "UTC")
+  end
+
   test "switching categories clears the old nominee selection and preserves applied changes", %{
     conn: conn,
     show: show

@@ -17,8 +17,14 @@ import {Socket} from "phoenix"
 import NProgress from "nprogress"
 import {LiveSocket} from "phoenix_live_view"
 import {signInWithEmailPassword} from "./firebase"
+import {LocalAirTime, formatTimeElements} from "./airtime"
 
 let Hooks = {}
+Hooks.LocalAirTime = LocalAirTime
+
+formatTimeElements(document)
+new MutationObserver(() => formatTimeElements(document)).observe(document.body, {childList: true, subtree: true})
+
 Hooks.EnrichmentFetchGuard = {
     mounted() {
         this.beforeUnload = event => {

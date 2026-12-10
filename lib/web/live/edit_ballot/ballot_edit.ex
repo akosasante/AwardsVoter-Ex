@@ -5,11 +5,9 @@ defmodule AwardsVoter.Web.BallotEdit do
   alias AwardsVoter.Context.Ballots
   alias AwardsVoter.Context.Admin
   alias AwardsVoter.Context.MusicSearch
-  alias AwardsVoter.Context.Models.Show
   alias AwardsVoter.Web.Router.Helpers, as: Routes
 
   # users can still enter their votes up to 10 minutes after the starting time of the show
-  @buffer_airdate_duration 60 * 10
 
   def render(assigns) do
     AwardsVoter.Web.BallotView.render("edit_ballot.html", assigns)
@@ -125,7 +123,7 @@ defmodule AwardsVoter.Web.BallotEdit do
       ) do
     result =
       Ballots.with_open_show(show.id, fn current_show ->
-        if airtime_is_valid(current_show) do
+        if AwardsVoter.Context.ShowAirtime.voting_open?(current_show) do
           save_votes(vote_map, current_show, original_ballot)
         else
           :airtime_passed
@@ -267,14 +265,5 @@ defmodule AwardsVoter.Web.BallotEdit do
         _ -> {:halt, :error}
       end
     end)
-  end
-
-  defp airtime_is_valid(%Show{air_datetime: nil}), do: true
-
-  defp airtime_is_valid(%Show{air_datetime: air_datetime}) do
-    {:ok, datetime, _utc_offset} = DateTime.from_iso8601(air_datetime <> ":00Z")
-    {:ok, datetime_est} = DateTime.from_naive(datetime, "America/Toronto", Tz.TimeZoneDatabase)
-    {:ok, now} = DateTime.now("America/Toronto", Tz.TimeZoneDatabase)
-    DateTime.diff(now, datetime_est) <= @buffer_airdate_duration
   end
 end

@@ -11,7 +11,7 @@
   <%= for show <- @shows do %>
     <div class="flex flex-col items-start text-left bg-white border border-gray-300 rounded-lg shadow-sm p-5 my-2">
       <h2 class="text-xl font-bold"><%= show.name %></h2>
-      <%= if show.air_datetime do %><p class="text-sm text-gray-700 mt-1">Airs on: <%= format_datetime_string(show.air_datetime) %></p><% end %>
+      <%= if show.air_datetime do %><p class="text-sm text-gray-700 mt-1">Airs on: <time datetime="<%= show.air_datetime %>:00Z" data-local-time><%= show.air_datetime %> UTC</time></p><% end %>
       <%= if show.description do %><p class="text-sm text-gray-700 mt-3 whitespace-pre-line break-words"><%= linkify_description(show.description) %></p><% end %>
       <div class="mt-4">
         <%= link("See Details", to: "/admin/shows/#{show.id}", class: "bg-yellow-500 hover:bg-yellow-400 font-bold py-2 px-4 rounded") %>

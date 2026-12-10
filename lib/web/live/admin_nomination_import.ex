@@ -74,9 +74,11 @@ defmodule AwardsVoter.Web.AdminNominationImport do
               <label for="show-name" class="font-semibold">Show name</label>
               <input id="show-name" name="name" value={@name} required class="max-w-full rounded" />
             </div>
-            <div class="flex flex-col gap-1">
-              <label for="air-datetime" class="font-semibold">Air time (UTC, optional)</label>
-              <input id="air-datetime" type="datetime-local" name="air_datetime" value={@air_datetime} class="max-w-full rounded" />
+            <div id="import-airtime-local" phx-hook="LocalAirTime" data-utc={@air_datetime} class="flex flex-col gap-1">
+              <label for="air-datetime" class="font-semibold">Air time (your browser's time zone, optional)</label>
+              <input id="air-datetime" type="datetime-local" disabled class="max-w-full rounded" />
+              <input type="hidden" name="air_datetime" value={@air_datetime} />
+              <p data-time-zone>JavaScript is required to edit the air time.</p>
             </div>
           </div>
           <p class="mt-3">Without an air time, voting has no automatic deadline.</p>

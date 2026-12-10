@@ -29,8 +29,12 @@
   <%= textarea f, :description, class: "w-full" %>
 
 
-  <%= label f, :air_datetime, "Show Airdate" %>
-  <%= datetime_local_input f, :air_datetime %>
+  <div id="show-airtime-local" phx-hook="LocalAirTime" data-utc="<%= Ecto.Changeset.get_field(@show_changeset, :air_datetime) || "" %>">
+    <label for="show_air_datetime">Show air time (your browser's time zone)</label>
+    <input id="show_air_datetime" type="datetime-local" disabled />
+    <input type="hidden" name="show[air_datetime]" value="<%= Ecto.Changeset.get_field(@show_changeset, :air_datetime) || "" %>" />
+    <p data-time-zone>JavaScript is required to edit the air time.</p>
+  </div>
 
 
   <div class="flex flex-wrap gap-3 mt-3">

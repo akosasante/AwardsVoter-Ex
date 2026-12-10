@@ -51,6 +51,12 @@ defmodule AwardsVoter.Context.Models.Show do
       :published?
     ])
     |> validate_required([:name])
+    |> validate_change(:air_datetime, fn :air_datetime, value ->
+      case DateTime.from_iso8601(value <> ":00Z") do
+        {:ok, _, 0} -> []
+        _ -> [air_datetime: "must be a valid UTC date and time"]
+      end
+    end)
     |> validate_change(:subject_tags, fn :subject_tags, tags ->
       if Enum.all?(tags, &(&1 in @subject_tags)) and length(tags) == length(Enum.uniq(tags)),
         do: [],
