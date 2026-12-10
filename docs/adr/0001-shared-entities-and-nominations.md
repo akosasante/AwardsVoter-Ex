@@ -128,6 +128,17 @@ retain their default timeout. Restore the previous replica count and disable
 maintenance only after the new release is healthy and public/admin checks pass.
 Ordinary rolling migrations are not safe for this transition.
 
+The free-tier database can be too slow for row-by-row import. If the bounded
+import times out and rolls back, normalize and verify a separate local restore
+of the final maintenance backup instead. Bulk-copy the verified normalized
+tables into empty production storage in one transaction under the catalog lock.
+Keep foreign keys and revision immutability enabled: insert entities with null
+current-revision pointers, insert revisions, then restore those pointers. Insert
+categories with null winners, insert nominations, then restore winner pointers;
+ballots precede votes. Do not copy disposable enrichment state or overwrite the
+legacy snapshots. Rehearse the COPY and compare all normalized table contents
+locally, then run `LegacyData.verify!()` against production before reopening.
+
 Keep the backup securely outside the repository. Recovery means restoring
 to a separate database and deliberately switching back; the destructive
 normalization migration cannot be rolled back over later user edits.
