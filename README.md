@@ -99,8 +99,11 @@ presets. TV, Film, and Books are available tags but do not yet have automatic
 presets.
 
 Use **Find missing details** on a show, category, or nominee to start a
-background fetch. Confirm the type of nominees in each category; **Other / mixed**
-skips type-specific searches and shows a warning. The Video Games preset can
+background fetch. The button says **Preparing searches…** while the job is
+being created; its progress appears once preparation finishes. If startup
+fails, reload to check for an active fetch before retrying. Confirm the type of
+nominees in each category; **Other / mixed** skips type-specific searches and
+shows a warning. The Video Games preset can
 suggest game covers and ratings from IGDB and trailers from YouTube. The Music
 preset can suggest Apple Music links and players. Both can suggest Wikipedia
 links when the show name and family uniquely match a supported nomination

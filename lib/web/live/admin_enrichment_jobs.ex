@@ -68,7 +68,7 @@ defmodule AwardsVoter.Web.AdminEnrichmentJobs do
             </select>
           </label>
         <% end %>
-        <button type="submit" class="bg-yellow-500 rounded px-4 py-2 font-bold mt-4" disabled={@job && @job.status in ["running", "paused"]}>Find missing details</button>
+        <button type="submit" phx-disable-with="Preparing searches…" class="bg-yellow-500 rounded px-4 py-2 font-bold mt-4" disabled={@job && @job.status in ["running", "paused"]}>Find missing details</button>
       </form>
 
       <%= if @error do %><p role="alert" class="mt-4 text-red-700">{@error}</p><% end %>

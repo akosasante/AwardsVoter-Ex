@@ -169,6 +169,64 @@ defmodule AwardsVoter.Context.EnrichmentJobsTest do
     assert Enum.all?(Enum.filter(reloaded.items, &(&1.status == "done")), &(&1.result != nil))
   end
 
+  test "large fetches create ordered searches in bounded database batches" do
+    contestants =
+      for index <- 1..500 do
+        build(:contestant,
+          name: "Game #{index}",
+          wiki_url: nil,
+          youtube_url: nil,
+          image_url: nil,
+          sourced_achievements: []
+        )
+      end
+
+    category = %{build(:category) | name: "Game of the Year", contestants: contestants}
+
+    show =
+      build(:show, family: "Game Awards", subject_tags: ["Video Games"], categories: [category])
+
+    :ok = ShowTable.save([{show.id, show}])
+    handler = "bulk-enrichment-#{Ecto.UUID.generate()}"
+    pid = self()
+
+    :ok =
+      :telemetry.attach(
+        handler,
+        [:awards_voter, :repo, :query],
+        fn _, _, metadata, _ -> send(pid, {:enrichment_query, metadata.query}) end,
+        nil
+      )
+
+    on_exit(fn -> :telemetry.detach(handler) end)
+    assert {:ok, job} = EnrichmentJobs.start(show.id, :show, %{category.id => "game"})
+    items = EnrichmentJobs.get(show.id, job.id).items
+    assert length(items) == 1500
+    assert Enum.count(items, &(&1.status == "waiting")) == 500
+
+    assert Enum.take(Enum.map(items, & &1.source), 3) == [
+             "wikidata-awards",
+             "game-trailers",
+             "igdb-games"
+           ]
+
+    queries = collect_queries([])
+
+    item_inserts =
+      Enum.filter(queries, &String.starts_with?(&1, ~s(INSERT INTO "enrichment_items")))
+
+    assert length(item_inserts) == 6
+    assert length(queries) < 30
+  end
+
+  defp collect_queries(acc) do
+    receive do
+      {:enrichment_query, query} -> collect_queries([query | acc])
+    after
+      0 -> acc
+    end
+  end
+
   test "a stale lease cannot overwrite a newer checkpoint", %{show: show, kinds: kinds} do
     assert {:ok, _job} = EnrichmentJobs.start(show.id, :show, kinds)
     first = EnrichmentJobs.claim()

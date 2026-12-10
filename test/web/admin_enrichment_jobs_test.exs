@@ -58,6 +58,7 @@ defmodule AwardsVoter.Web.AdminEnrichmentJobsTest do
   } do
     path = "/admin/shows/#{show.id}/details/automatic"
     {:ok, view, _} = live(conn, path)
+    assert has_element?(view, "#background-fetch button[phx-disable-with='Preparing searches…']")
     assert has_element?(view, "select[name='kinds[#{category.id}]'] option[value='game']:checked")
 
     view

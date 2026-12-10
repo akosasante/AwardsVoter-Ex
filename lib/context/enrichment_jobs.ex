@@ -5,6 +5,7 @@ defmodule AwardsVoter.Context.EnrichmentJobs do
 
   import Ecto.Query
   import Ecto.Changeset
+  require Logger
 
   alias AwardsVoter.Context.{Admin, Entities, EnrichmentPlan, ShowEnrichment}
   alias AwardsVoter.Context.Records.{Entity, Nomination}
@@ -25,6 +26,14 @@ defmodule AwardsVoter.Context.EnrichmentJobs do
       {:error, message} ->
         {:error, message}
     end
+  rescue
+    error in DBConnection.ConnectionError ->
+      Logger.error(
+        "Could not start detail fetch for show #{show_id}: #{Exception.message(error)}"
+      )
+
+      {:error,
+       "The database could not finish starting the fetch. Reload to check for an active fetch before retrying."}
   end
 
   defp start_locked(show_id, scope, kinds) do
@@ -56,54 +65,101 @@ defmodule AwardsVoter.Context.EnrichmentJobs do
         snapshot: encode(show)
       })
 
-    plan.items
-    |> Enum.map(fn entry ->
-      nomination = Map.fetch!(nominations, entry.contestant_id)
-      %{entry | fields: Enum.reject(entry.fields, &suppressed?(nomination.overrides, &1))}
-    end)
-    |> Enum.reject(&(&1.fields == []))
-    |> Enum.group_by(fn entry ->
-      nomination = Map.fetch!(nominations, entry.contestant_id)
-      {nomination.entity_id, entry.source}
-    end)
-    |> Enum.sort_by(fn {_key, entries} ->
-      entry = hd(entries)
-
-      Enum.find_index(
-        plan.items,
-        &(&1.source == entry.source and &1.contestant_id == entry.contestant_id)
-      )
-    end)
-    |> Enum.each(fn {_key, entries} ->
-      entry = hd(entries)
-      nomination = Map.fetch!(nominations, entry.contestant_id)
-      entity = Repo.get!(Entity, nomination.entity_id)
-
-      if entity.kind == "unknown" and kinds[entry.category_id] == "game",
-        do: Repo.update!(change(entity, kind: "game"))
-
-      fields = entries |> Enum.flat_map(& &1.fields) |> Enum.uniq()
-
-      if fields != [] do
-        item =
-          insert_item(
-            job,
-            show,
-            Map.merge(entry, %{
-              fields: fields,
-              entity_id: nomination.entity_id,
-              base_revision_id: nomination.entity_revision_id,
-              targets: Enum.map(entries, & &1.contestant_id)
-            })
-          )
-
-        check_source_kind(item, entity.kind)
-      end
-    end)
-
+    insert_items(job, show, kinds, plan.items, nominations)
     complete_if_finished(job)
     Repo.get!(EnrichmentJob, job.id)
   end
+
+  defp insert_items(job, show, kinds, items, nominations) do
+    entries =
+      items
+      |> Enum.with_index()
+      |> Enum.map(fn {entry, index} ->
+        nomination = Map.fetch!(nominations, entry.contestant_id)
+
+        {index,
+         %{entry | fields: Enum.reject(entry.fields, &suppressed?(nomination.overrides, &1))}}
+      end)
+      |> Enum.reject(fn {_index, entry} -> entry.fields == [] end)
+      |> Enum.group_by(fn {_index, entry} ->
+        {Map.fetch!(nominations, entry.contestant_id).entity_id, entry.source}
+      end)
+      |> Enum.sort_by(fn {_key, entries} -> entries |> hd() |> elem(0) end)
+
+    entity_ids = Enum.map(entries, fn {{id, _}, _} -> id end) |> Enum.uniq()
+    entities = Map.new(Repo.all(from e in Entity, where: e.id in ^entity_ids), &{&1.id, &1})
+
+    game_ids =
+      for {{entity_id, _}, [{_, entry} | _]} <- entries,
+          kinds[entry.category_id] == "game" and Map.fetch!(entities, entity_id).kind == "unknown",
+          uniq: true,
+          do: entity_id
+
+    if game_ids != [] do
+      Repo.update_all(from(e in Entity, where: e.id in ^game_ids and e.kind == "unknown"),
+        set: [kind: "game", updated_at: DateTime.utc_now()]
+      )
+    end
+
+    contestants =
+      Map.new(
+        for category <- show.categories,
+            contestant <- category.contestants,
+            do: {contestant.id, contestant}
+      )
+
+    entries
+    |> Enum.with_index()
+    |> Enum.map(&item_attrs(&1, job.id, nominations, contestants, entities, game_ids))
+    |> Enum.chunk_every(250)
+    |> Enum.each(&Repo.insert_all(EnrichmentItem, &1))
+  end
+
+  defp item_attrs(
+         {{{entity_id, _}, grouped}, index},
+         job_id,
+         nominations,
+         contestants,
+         entities,
+         game_ids
+       ) do
+    [{_, entry} | _] = grouped
+    nomination = Map.fetch!(nominations, entry.contestant_id)
+    entity = Map.fetch!(entities, entity_id)
+    kind = if entity_id in game_ids, do: "game", else: entity.kind
+    contestant = Map.fetch!(contestants, entry.contestant_id)
+    mismatch = entry.source in ["igdb-games", "game-trailers"] and kind not in ["unknown", "game"]
+    time = DateTime.add(DateTime.utc_now(), index, :microsecond)
+
+    %{
+      id: Ecto.UUID.generate(),
+      job_id: job_id,
+      source: entry.source,
+      category_id: entry.category_id,
+      contestant_id: entry.contestant_id,
+      entity_id: entity_id,
+      base_revision_id: nomination.entity_revision_id,
+      targets: Enum.map(grouped, fn {_, item} -> item.contestant_id end),
+      fields: grouped |> Enum.flat_map(fn {_, item} -> item.fields end) |> Enum.uniq(),
+      status: item_status(mismatch, entry.source, contestant.wiki_url),
+      error:
+        if(mismatch,
+          do:
+            "This game search does not match the confirmed #{kind} identity; correct the category type or identity."
+        ),
+      inserted_at: time,
+      updated_at: time
+    }
+  end
+
+  defp item_status(true, _source, _wiki_url), do: "skipped"
+  defp item_status(false, "wikidata-awards", wiki_url) when wiki_url in [nil, ""], do: "waiting"
+
+  defp item_status(false, "wikidata-awards", wiki_url) do
+    if blank?(wiki_url), do: "waiting", else: "pending"
+  end
+
+  defp item_status(false, _source, _wiki_url), do: "pending"
 
   defp suppressed?(overrides, "image"),
     do: Map.has_key?(overrides, "image_url") and is_nil(overrides["image_url"])
@@ -115,40 +171,6 @@ defmodule AwardsVoter.Context.EnrichmentJobs do
 
   defp suppressed?(overrides, field),
     do: Map.has_key?(overrides, field) and is_nil(overrides[field])
-
-  defp check_source_kind(%{source: source} = item, kind)
-       when source in ["igdb-games", "game-trailers"] and kind not in ["unknown", "game"] do
-    Repo.update!(
-      change(item,
-        status: "skipped",
-        error:
-          "This game search does not match the confirmed #{kind} identity; correct the category type or identity."
-      )
-    )
-  end
-
-  defp check_source_kind(item, _kind), do: item
-
-  defp insert_item(job, show, entry) do
-    contestant = find_contestant(show, entry.category_id, entry.contestant_id)
-
-    status =
-      if entry.source == "wikidata-awards" and blank?(contestant.wiki_url),
-        do: "waiting",
-        else: "pending"
-
-    Repo.insert!(%EnrichmentItem{
-      job_id: job.id,
-      source: entry.source,
-      category_id: entry.category_id,
-      contestant_id: entry.contestant_id,
-      entity_id: entry.entity_id,
-      base_revision_id: entry.base_revision_id,
-      targets: entry.targets,
-      fields: entry.fields,
-      status: status
-    })
-  end
 
   def latest(show_id) do
     Repo.one(
