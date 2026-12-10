@@ -1,83 +1,124 @@
 defmodule AwardsVoter.Context.Tables.BallotTable do
-  @moduledoc """
-  Manages persistence of voter ballot data.
-  """
+  @moduledoc "Relational ballot and vote persistence."
   use Ecto.Schema
-  import Ecto.Changeset
   import Ecto.Query
-
-  alias AwardsVoter.Context.Models.Ballot
+  import Ecto.Changeset
+  alias AwardsVoter.Context.{Catalog, Entities}
+  alias AwardsVoter.Context.Models.{Ballot, Vote}
+  alias AwardsVoter.Context.Records.VoteRecord
+  alias AwardsVoter.Context.Tables.ShowTable
   alias AwardsVoter.Repo
 
-  @primary_key {:id, :string, autogenerate: false}
+  @primary_key {:id, :binary_id, autogenerate: true}
   schema "ballots" do
+    field :show_id, Ecto.UUID
     field :voter, :string
-    field :show_id, :string
-    embeds_one :data, Ballot, on_replace: :update
+    field :ballot_name, :string
+    timestamps(type: :utc_datetime_usec)
   end
 
-  @type ballot_tuple :: {String.t(), Ballot.t()}
+  def all, do: present(Repo.all(__MODULE__))
 
-  @spec all() :: list(Ballot.t())
-  def all, do: Enum.map(Repo.all(__MODULE__), & &1.data)
+  def all_ballots_for_voter(voter),
+    do: present(Repo.all(from b in __MODULE__, where: b.voter == ^voter))
 
-  @spec all_ballots_for_voter(String.t()) :: list(Ballot.t())
-  def all_ballots_for_voter(voter) do
-    from(record in __MODULE__, where: record.voter == ^voter)
-    |> Repo.all()
-    |> Enum.map(& &1.data)
+  def all_ballots_for_show(id) do
+    if valid_id?(id),
+      do: present(Repo.all(from b in __MODULE__, where: b.show_id == ^id)),
+      else: []
   end
 
-  @spec all_ballots_for_show(String.t()) :: list(Ballot.t())
-  def all_ballots_for_show(show) do
-    from(record in __MODULE__, where: record.show_id == ^show)
-    |> Repo.all()
-    |> Enum.map(& &1.data)
+  def get_by_id(id) do
+    if valid_id?(id), do: one(Repo.get(__MODULE__, id)), else: :not_found
   end
 
-  @spec get_by_id(String.t()) :: Ballot.t() | :not_found
-  def get_by_id(key) do
-    case Repo.get(__MODULE__, key) do
-      nil -> :not_found
-      record -> record.data
-    end
+  def get_by_voter_and_show(voter, show_id) do
+    if valid_id?(show_id),
+      do:
+        one(
+          Repo.one(
+            from b in __MODULE__, where: b.voter == ^voter and b.show_id == ^show_id, limit: 1
+          )
+        ),
+      else: :not_found
   end
 
-  @spec get_by_voter_and_show(String.t(), String.t()) :: Ballot.t() | :not_found
-  def get_by_voter_and_show(voter, show) do
-    query =
-      from record in __MODULE__,
-        where: record.voter == ^voter and record.show_id == ^show,
-        limit: 1
+  defp one(nil), do: :not_found
+  defp one(record), do: hd(present([record]))
+  defp valid_id?(id), do: match?({:ok, _}, Ecto.UUID.cast(id))
 
-    case Repo.one(query) do
-      nil -> :not_found
-      record -> record.data
-    end
-  end
+  defp present(records) do
+    ids = Enum.map(records, & &1.id)
 
-  @spec save(nonempty_list(ballot_tuple())) :: :ok
-  def save(ballots) do
-    Repo.transaction(fn ->
-      Enum.each(ballots, fn {id, ballot} ->
-        %__MODULE__{id: id, voter: ballot.voter, show_id: ballot.show_id}
-        |> change()
-        |> put_embed(:data, ballot)
-        |> Repo.insert!(
-          on_conflict: {:replace, [:data, :voter, :show_id]},
-          conflict_target: :id
-        )
-      end)
+    votes =
+      Repo.all(from v in VoteRecord, where: v.ballot_id in ^ids, order_by: [v.inserted_at, v.id])
+
+    show_ids = records |> Enum.map(& &1.show_id) |> Enum.uniq()
+
+    shows =
+      Repo.all(from s in ShowTable, where: s.id in ^show_ids)
+      |> Catalog.present_shows(true)
+      |> Map.new(&{&1.id, &1})
+
+    votes = Enum.group_by(votes, & &1.ballot_id)
+
+    Enum.map(records, fn b ->
+      show = Map.fetch!(shows, b.show_id)
+
+      projected =
+        for v <- Map.get(votes, b.id, []) do
+          category = Enum.find(show.categories, &(&1.id == v.category_id))
+          contestant = Enum.find(category.contestants, &(&1.id == v.nomination_id))
+          %Vote{id: v.id, category: category, contestant: contestant}
+        end
+
+      %Ballot{
+        id: b.id,
+        show_id: b.show_id,
+        voter: b.voter,
+        ballot_name: b.ballot_name,
+        votes:
+          Enum.sort_by(projected, fn v ->
+            Enum.find_index(show.categories, &(&1.id == v.category.id))
+          end)
+      }
     end)
-    |> case do
+  end
+
+  def save(ballots) do
+    case Entities.transaction(fn -> Enum.each(ballots, &persist_ballot/1) end) do
       {:ok, _} -> :ok
-      {:error, reason} -> raise "Failed to save ballots: #{inspect(reason)}"
+      {:error, reason} -> raise "Could not save ballot: #{inspect(reason)}"
     end
   end
 
-  @spec delete(String.t()) :: :ok
-  def delete(key) do
-    Repo.delete_all(from record in __MODULE__, where: record.id == ^key)
+  defp persist_ballot({id, ballot}) do
+    if id != ballot.id, do: Repo.rollback("Ballot ID does not match.")
+    record = Repo.get(__MODULE__, id) || %__MODULE__{id: id}
+
+    record
+    |> change(Map.take(ballot, [:show_id, :voter, :ballot_name]))
+    |> Repo.insert_or_update!()
+
+    Repo.delete_all(from v in VoteRecord, where: v.ballot_id == ^id)
+    Enum.each(ballot.votes, &persist_vote(&1, ballot))
+  end
+
+  defp persist_vote(vote, ballot) do
+    if is_nil(vote.category) or is_nil(vote.contestant),
+      do: Repo.rollback("A vote must select an existing nomination.")
+
+    Repo.insert!(%VoteRecord{
+      id: vote.id,
+      ballot_id: ballot.id,
+      show_id: ballot.show_id,
+      category_id: vote.category.id,
+      nomination_id: vote.contestant.id
+    })
+  end
+
+  def delete(id) do
+    Repo.delete_all(from b in __MODULE__, where: b.id == ^id)
     :ok
   end
 end

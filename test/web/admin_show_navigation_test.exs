@@ -32,6 +32,51 @@ defmodule AwardsVoter.Web.AdminShowNavigationTest do
     %{conn: conn, show: show}
   end
 
+  test "winner selection from an older page preserves newer shared details", %{
+    conn: conn,
+    show: show
+  } do
+    {:ok, view, _} = live(conn, "/admin/shows/#{show.id}")
+    category = hd(show.categories)
+    nominee = hd(category.contestants)
+    nomination = AwardsVoter.Context.Entities.nomination(nominee.id)
+
+    assert {:ok, _} =
+             AwardsVoter.Context.Entities.approve(
+               show.id,
+               nominee.id,
+               %{image_url: "https://example.com/newer.jpg"},
+               nomination.entity_revision_id
+             )
+
+    render_click(view, "set_as_winner", %{
+      "category_id" => category.id,
+      "nomination_id" => nominee.id
+    })
+
+    saved = hd(ShowTable.get(show.id).categories)
+    assert saved.winner.id == nominee.id
+    assert saved.winner.image_url == "https://example.com/newer.jpg"
+  end
+
+  test "show subject tags can be selected and cleared", %{conn: conn, show: show} do
+    {:ok, view, _} = live(conn, "/admin/shows/#{show.id}/edit")
+
+    render_submit(view, "save_show_details", %{
+      "show" => %{"subject_tags" => ["", "Video Games", "Music"]}
+    })
+
+    view |> element("button", "Save show") |> render_click()
+    assert_redirect(view, "/admin/shows/#{show.id}")
+    assert ShowTable.get(show.id).subject_tags == ["Video Games", "Music"]
+
+    {:ok, view, _} = live(conn, "/admin/shows/#{show.id}/edit")
+    assert has_element?(view, ~s(input[name="show[subject_tags][]"][value="Music"]:checked))
+    render_submit(view, "save_show_details", %{"show" => %{"subject_tags" => [""]}})
+    view |> element("button", "Save show") |> render_click()
+    assert ShowTable.get(show.id).subject_tags == []
+  end
+
   test "switching categories clears the old nominee selection and preserves applied changes", %{
     conn: conn,
     show: show
@@ -73,8 +118,8 @@ defmodule AwardsVoter.Web.AdminShowNavigationTest do
     assert has_element?(view, "input[data-category-search]")
 
     render_click(view, "set_as_winner", %{
-      "category_name" => "First category",
-      "contestant_name" => "First nominee"
+      "category_id" => hd(show.categories).id,
+      "nomination_id" => hd(hd(show.categories).contestants).id
     })
 
     assert hd(ShowTable.get(show.id).categories).winner.name == "First nominee"

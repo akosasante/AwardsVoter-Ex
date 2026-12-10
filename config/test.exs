@@ -24,4 +24,6 @@ config :ex_aws,
   secret_access_key: "test"
 
 config :awards_voter, environment: :test
+config :awards_voter, :start_enrichment_worker, false
+config :awards_voter, :enrichment_interval_ms, 0
 config :awards_voter, :admin_credentials, {"test-admin", "test-password"}

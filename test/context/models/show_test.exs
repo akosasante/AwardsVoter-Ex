@@ -4,6 +4,20 @@ defmodule AwardsVoter.Context.Models.ShowTest do
   alias AwardsVoter.Context.Models.Show
 
   describe "Show.changeset/2" do
+    test "validates the finite subject tag list" do
+      assert {:ok, show} = Show.create(%{name: "Awards", subject_tags: ["Music", "TV"]})
+      assert show.subject_tags == ["Music", "TV"]
+      assert {:errors, _} = Show.create(%{name: "Awards", subject_tags: ["Other"]})
+      assert {:errors, _} = Show.create(%{name: "Awards", subject_tags: ["Music", "Music"]})
+      assert {:ok, %{subject_tags: []}} = Show.create(%{name: "Older show"})
+    end
+
+    test "suggests tags only for known families" do
+      assert Show.suggested_subject_tags(%Show{family: "Game Awards"}) == ["Video Games"]
+      assert Show.suggested_subject_tags(%Show{family: "Grammy"}) == ["Music"]
+      assert Show.suggested_subject_tags(%Show{family: "Other"}) == []
+    end
+
     test "should return valid changeset if params are valid" do
       cs = Show.changeset(%Show{}, params_for(:show))
 

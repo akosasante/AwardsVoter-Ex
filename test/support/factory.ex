@@ -50,7 +50,7 @@ defmodule AwardsVoter.Factory do
       published?: true,
       voting_enabled?: true,
       description: "test show description. #{lorem_ipsum()}",
-      air_datetime: "2020-09-23 22:36:58.737215Z",
+      air_datetime: "2020-09-23T22:36",
       categories: categories
     }
   end
@@ -73,6 +73,18 @@ defmodule AwardsVoter.Factory do
       show_id: Ecto.UUID.generate(),
       votes: votes
     }
+  end
+
+  def stored_ballot_factory do
+    show = build(:show)
+    :ok = AwardsVoter.Context.Tables.ShowTable.save([{show.id, show}])
+
+    votes =
+      Enum.map(show.categories, fn category ->
+        build(:vote, category: category, contestant: hd(category.contestants))
+      end)
+
+    build(:ballot, show_id: show.id, votes: votes)
   end
 
   defp lorem_ipsum(),

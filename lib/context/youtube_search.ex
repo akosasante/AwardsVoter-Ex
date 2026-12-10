@@ -88,9 +88,11 @@ defmodule AwardsVoter.Context.YouTubeSearch do
     end
   end
 
-  def handle_response({:ok, status, _, _}) do
-    {:error,
-     "YouTube returned HTTP #{status}. Check the API key, restrictions, and search quota."}
+  def handle_response({:ok, status, headers, _}) do
+    AwardsVoter.Context.ProviderRetry.error(
+      "YouTube returned HTTP #{status}. Check the API key, restrictions, and search quota.",
+      headers
+    )
   end
 
   def handle_response({:error, _}),

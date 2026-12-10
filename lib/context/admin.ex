@@ -8,7 +8,6 @@ defmodule AwardsVoter.Context.Admin do
   alias AwardsVoter.Context.Models.Category
   alias AwardsVoter.Context.Models.Contestant
 
-
   require Logger
 
   defguard is_not_nil(value) when not is_nil(value)
@@ -31,8 +30,7 @@ defmodule AwardsVoter.Context.Admin do
     with {:ok, show} <- Show.create(show_map),
          show <- Show.add_id(show),
          show <- %{show | published?: false},
-         :ok <- ShowTable.save([{show.id, show}])
-    do
+         :ok <- ShowTable.save([{show.id, show}]) do
       show
     end
   end
@@ -44,6 +42,12 @@ defmodule AwardsVoter.Context.Admin do
   def save_show(show) do
     ShowTable.save([{show.id, show}])
   end
+
+  def save_show(original, updated),
+    do: AwardsVoter.Context.Catalog.save_changes(original, updated)
+
+  def get_category_by_id(show, id), do: Enum.find(show.categories, &(&1.id == id))
+  def get_contestant_by_id(category, id), do: Enum.find(category.contestants, &(&1.id == id))
 
   def set_category_winner(show, category_name, winner_name) do
     with {:matching_category, matching_category} when is_not_nil(matching_category) <-
@@ -77,7 +81,6 @@ defmodule AwardsVoter.Context.Admin do
       {:changeset_valid?, changeset} ->
         Logger.error("Updated show changeset was invalid. Changeset=#{inspect changeset}")
         :error
-
     end
   end
 
@@ -109,9 +112,7 @@ defmodule AwardsVoter.Context.Admin do
 
       error ->
         Logger.error(
-          "Unexpected error occurred while setting winner for show. Error=#{inspect error}. Show=#{
-            inspect show
-          }"
+          "Unexpected error occurred while setting winner for show. Error=#{inspect error}. Show=#{inspect show}"
         )
 
         :error
@@ -145,9 +146,7 @@ defmodule AwardsVoter.Context.Admin do
     else
       {:matching_contestant, nil} ->
         Logger.error(
-          "Could not find contestant matching #{inspect original_contestant} in show=#{
-            inspect show
-          }"
+          "Could not find contestant matching #{inspect original_contestant} in show=#{inspect show}"
         )
 
         :error
@@ -162,9 +161,7 @@ defmodule AwardsVoter.Context.Admin do
 
       error ->
         Logger.error(
-          "Unexpected error occurred while setting winner for show. Error=#{inspect error}. Show=#{
-            inspect show
-          }"
+          "Unexpected error occurred while setting winner for show. Error=#{inspect error}. Show=#{inspect show}"
         )
 
         :error
@@ -222,10 +219,11 @@ defmodule AwardsVoter.Context.Admin do
     new_contestant_map = contestant_to_map(new_contestant)
 
     category = get_category_by_name(show, category_name)
+
     updated_category =
       category
       |> category_to_map()
-      |> Map.update(:contestants, [new_contestant_map], &([new_contestant_map | &1]))
+      |> Map.update(:contestants, [new_contestant_map], &[new_contestant_map | &1])
 
     update_show_category(show, category, updated_category)
   end

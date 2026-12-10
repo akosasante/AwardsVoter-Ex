@@ -11,7 +11,6 @@ defmodule AwardsVoter.Context.IgdbAchievements do
   @games_endpoint "https://api.igdb.com/v4/games"
   @headers [{"accept", "application/json"}]
   @interval_ms 350
-  @lock_key 4_755_449_235_302
 
   def fetch(title) do
     fetch(
@@ -95,8 +94,11 @@ defmodule AwardsVoter.Context.IgdbAchievements do
           _ -> {:error, "Twitch returned an unexpected authentication response."}
         end
 
-      {:ok, status, _, _} ->
-        {:error, "Twitch authentication returned HTTP #{status}."}
+      {:ok, status, headers, _} ->
+        AwardsVoter.Context.ProviderRetry.error(
+          "Twitch authentication returned HTTP #{status}.",
+          headers
+        )
 
       {:error, _} ->
         {:error, "Twitch authentication failed. Check the connection and credentials."}
@@ -111,8 +113,11 @@ defmodule AwardsVoter.Context.IgdbAchievements do
       {:ok, 200, _, _} ->
         :ok
 
-      {:ok, status, _, _} ->
-        {:error, "Twitch token revocation returned HTTP #{status}."}
+      {:ok, status, headers, _} ->
+        AwardsVoter.Context.ProviderRetry.error(
+          "Twitch token revocation returned HTTP #{status}.",
+          headers
+        )
 
       {:error, _} ->
         {:error, "Twitch token revocation failed. Check the connection and try again."}
@@ -137,8 +142,11 @@ defmodule AwardsVoter.Context.IgdbAchievements do
           _ -> {:error, "IGDB returned an unexpected search response."}
         end
 
-      {:ok, status, _, _} ->
-        {:error, "IGDB returned HTTP #{status}. Check the credentials or quota."}
+      {:ok, status, headers, _} ->
+        AwardsVoter.Context.ProviderRetry.error(
+          "IGDB returned HTTP #{status}. Check the credentials or quota.",
+          headers
+        )
 
       {:error, _} ->
         {:error, "IGDB request failed. Check the connection and try again."}
@@ -150,24 +158,53 @@ defmodule AwardsVoter.Context.IgdbAchievements do
 
   @doc false
   def limited_request(request) do
-    :global.trans(
-      {__MODULE__, self()},
-      fn ->
-        {:ok, response} =
-          Repo.transaction(
-            fn ->
-              Ecto.Adapters.SQL.query!(Repo, "SELECT pg_advisory_xact_lock($1)", [@lock_key])
-              result = request.()
-              Process.sleep(@interval_ms)
-              result
-            end,
-            timeout: 45_000
-          )
+    token = Ecto.UUID.bingenerate()
 
-        response
-      end,
-      [node()]
-    )
+    case acquire_lock(token, System.monotonic_time(:millisecond) + 45_000) do
+      :ok ->
+        try do
+          result = request.()
+          Process.sleep(@interval_ms)
+          result
+        after
+          Repo.query!(
+            "DELETE FROM enrichment_provider_locks WHERE provider = $1 AND token = $2",
+            [
+              "igdb",
+              token
+            ]
+          )
+        end
+
+      :timeout ->
+        {:error, :rate_limiter_busy}
+    end
+  end
+
+  defp acquire_lock(token, deadline) do
+    result =
+      Repo.query!(
+        """
+        INSERT INTO enrichment_provider_locks (provider, token, expires_at)
+        VALUES ('igdb', $1, now() + interval '60 seconds')
+        ON CONFLICT (provider) DO UPDATE SET token = EXCLUDED.token, expires_at = EXCLUDED.expires_at
+        WHERE enrichment_provider_locks.expires_at <= now()
+        RETURNING token
+        """,
+        [token]
+      )
+
+    cond do
+      result.num_rows == 1 ->
+        :ok
+
+      System.monotonic_time(:millisecond) >= deadline ->
+        :timeout
+
+      true ->
+        Process.sleep(100)
+        acquire_lock(token, deadline)
+    end
   end
 
   defp candidates(results) do

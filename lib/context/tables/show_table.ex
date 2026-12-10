@@ -1,57 +1,23 @@
 defmodule AwardsVoter.Context.Tables.ShowTable do
-  @moduledoc """
-  Manages persistence of award show data.
-  """
+  @moduledoc "Relational ceremony storage with presentation models for existing templates."
   use Ecto.Schema
-  import Ecto.Changeset
-
-  alias AwardsVoter.Context.Models.Show
-  alias AwardsVoter.Repo
-
-  @primary_key {:id, :string, autogenerate: false}
+  @primary_key {:id, :binary_id, autogenerate: true}
   schema "shows" do
-    embeds_one :data, Show, on_replace: :update
+    field :name, :string
+    field :family, :string
+    field :subject_tags, {:array, :string}, default: []
+    field :description, :string
+    field :air_datetime, :utc_datetime_usec
+    field :published, :boolean, default: false
+    field :voting_enabled, :boolean, default: false
+    field :archived_at, :utc_datetime_usec
+    field :lock_version, :integer, default: 1
+    timestamps(type: :utc_datetime_usec)
   end
 
-  @type show_tuple :: {id :: String.t(), show :: Show.t()}
-
-  @spec all() :: list(Show.t())
-  def all, do: Enum.map(Repo.all(__MODULE__), & &1.data)
-
-  @spec get(String.t()) :: Show.t() | :not_found
-  def get(key) do
-    case Repo.get(__MODULE__, key) do
-      nil -> :not_found
-      record -> record.data
-    end
-  end
-
-  @spec save(nonempty_list(show_tuple())) :: :ok
-  def save(shows) do
-    Repo.transaction(fn ->
-      Enum.each(shows, fn {id, show} ->
-        %__MODULE__{id: id}
-        |> change()
-        |> put_embed(:data, show)
-        |> Repo.insert!(on_conflict: {:replace, [:data]}, conflict_target: :id)
-      end)
-    end)
-    |> case do
-      {:ok, _} ->
-        Enum.each(shows, fn {id, _show} ->
-          AwardsVoter.Web.Endpoint.broadcast!("show:#{id}", "show_access_changed", %{})
-        end)
-
-        :ok
-      {:error, reason} -> raise "Failed to save shows: #{inspect(reason)}"
-    end
-  end
-
-  @spec delete(String.t()) :: :ok
-  def delete(key) do
-    import Ecto.Query
-    Repo.delete_all(from record in __MODULE__, where: record.id == ^key)
-    AwardsVoter.Web.Endpoint.broadcast!("show:#{key}", "show_access_changed", %{})
-    :ok
-  end
+  defdelegate all(), to: AwardsVoter.Context.Catalog, as: :shows
+  defdelegate get(id), to: AwardsVoter.Context.Catalog, as: :show
+  defdelegate lock(id), to: AwardsVoter.Context.Catalog, as: :lock_show
+  defdelegate save(shows), to: AwardsVoter.Context.Catalog, as: :save_shows
+  defdelegate delete(id), to: AwardsVoter.Context.Catalog, as: :archive_show
 end

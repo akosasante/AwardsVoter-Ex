@@ -45,7 +45,7 @@ defmodule AwardsVoter.Context.MusicSearch do
         end
 
       {:ok, status, headers, _} ->
-        seconds = retry_after(headers)
+        seconds = AwardsVoter.Context.ProviderRetry.retry_after(headers)
 
         cond do
           is_integer(seconds) ->
@@ -68,32 +68,6 @@ defmodule AwardsVoter.Context.MusicSearch do
 
       {:error, reason} ->
         {:error, "Apple search failed: #{inspect(reason)}"}
-    end
-  end
-
-  defp retry_after(headers) do
-    value =
-      Enum.find_value(headers, fn {name, value} ->
-        if String.downcase(to_string(name)) == "retry-after", do: value
-      end)
-
-    if is_binary(value) do
-      value = String.trim(value)
-
-      case Integer.parse(value) do
-        {seconds, ""} when seconds >= 0 -> seconds
-        _ -> retry_after_date(value)
-      end
-    end
-  end
-
-  defp retry_after_date(value) do
-    with {{_, _, _}, {_, _, _}} = date <- :hackney_date.parse_http_date(value),
-         {:ok, naive} <- NaiveDateTime.from_erl(date),
-         {:ok, datetime} <- DateTime.from_naive(naive, "Etc/UTC") do
-      max(DateTime.diff(datetime, DateTime.utc_now(), :second), 0)
-    else
-      _ -> nil
     end
   end
 

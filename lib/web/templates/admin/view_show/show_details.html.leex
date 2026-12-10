@@ -14,7 +14,8 @@
     <div class="flex flex-wrap gap-3 mt-5 pt-4 border-t border-gray-200">
       <%= link("Edit Show", to: Routes.live_path(@socket, AwardsVoter.Web.AdminShowEdit, @show.id), class: "button bg-green-500 hover:bg-green-400 rounded px-4 py-2", style: "color: black; font-weight: bold;") %>
       <a href="/admin/shows/<%= @show.id %>/preview" class="button bg-yellow-500 hover:bg-yellow-400 rounded px-4 py-2 font-bold" style="color: black;">Preview ballot</a>
-      <a href="/admin/shows/<%= @show.id %>/details" class="button bg-yellow-500 hover:bg-yellow-400 rounded px-4 py-2 font-bold" style="color: black;">Fetch details</a>
+      <a href="/admin/shows/<%= @show.id %>/details/automatic" class="button bg-yellow-500 hover:bg-yellow-400 rounded px-4 py-2 font-bold" style="color: black;">Find missing details</a>
+      <a href="/admin/shows/<%= @show.id %>/entities" class="button bg-yellow-500 hover:bg-yellow-400 rounded px-4 py-2 font-bold" style="color: black;">Shared nominee details</a>
       <%= link("Delete", to: Routes.admin_path(@socket, :delete_show, @show), method: :delete, data: [confirm: "Are you sure?"], class: "button bg-red-500 hover:bg-red-400 rounded px-4 py-2", style: "color: black; font-weight: bold;") %>
     </div>
   </div>

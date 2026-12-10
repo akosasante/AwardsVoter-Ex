@@ -3,9 +3,6 @@ defmodule AwardsVoter.Context.ShowEnrichment do
   Generates reviewable suggestions and saves only explicitly approved fields.
   """
 
-  import Ecto.Query
-  import Ecto.Changeset
-
   alias AwardsVoter.Context.{
     IgdbAchievements,
     MusicSearch,
@@ -17,7 +14,7 @@ defmodule AwardsVoter.Context.ShowEnrichment do
     YouTubeSearch
   }
 
-  alias AwardsVoter.Context.Models.Show
+  alias AwardsVoter.Context.Models.{Contestant, Show}
   alias AwardsVoter.Context.Tables.ShowTable
   alias AwardsVoter.Repo
 
@@ -74,21 +71,33 @@ defmodule AwardsVoter.Context.ShowEnrichment do
 
   def fetch(show, shows, source_key, scope, progress \\ fn _, _ -> :ok end, opts \\ [])
 
-  def fetch(show, _shows, source_key, scope, progress, _opts)
+  def fetch(show, _shows, source_key, scope, progress, opts)
       when source_key in ["wikidata-awards", "tmdb-movie", "tmdb-tv", "igdb-games"] do
     with {:ok, categories} <- scope_categories(show, scope) do
       total = length(categories)
 
-      {results, count} =
+      initial = %{
+        requests: 0,
+        cache_hits: 0,
+        saved_hits: 0,
+        fetched: %{},
+        retry_after: nil,
+        refresh: Keyword.get(opts, :refresh_achievements, false),
+        only_missing: Keyword.get(opts, :only_missing, false),
+        fields: Keyword.get(opts, :fields, [])
+      }
+
+      {results, state} =
         categories
         |> Enum.with_index(1)
-        |> Enum.map_reduce(0, fn {category, index}, count ->
+        |> Enum.map_reduce(initial, fn {category, index}, state ->
           progress.(index, total)
 
-          {nominees, count} = achievement_nominees(category, scope, count, source_key)
+          {nominees, state} =
+            achievement_nominees(show, category, scope, state, source_key)
 
           {%{category: category, descriptions: [], source_missing: false, contestants: nominees},
-           count}
+           state}
         end)
 
       {:ok,
@@ -96,7 +105,10 @@ defmodule AwardsVoter.Context.ShowEnrichment do
          source: Map.fetch!(achievement_sources(), source_key),
          categories: results,
          music_state: initial_state(),
-         achievement_count: count
+         achievement_count: state.requests,
+         achievement_state:
+           Map.take(state, [:requests, :cache_hits, :saved_hits])
+           |> maybe_retry_after(state.retry_after)
        }}
     end
   end
@@ -116,8 +128,10 @@ defmodule AwardsVoter.Context.ShowEnrichment do
             cache_hits: 0,
             saved_hits: 0,
             error: nil,
+            retry_after: nil,
             skipped: 0,
-            search_saved: Keyword.get(opts, :search_saved_trailers, false)
+            search_saved: Keyword.get(opts, :search_saved_trailers, false),
+            category_kinds: Keyword.get(opts, :category_kinds)
           },
           fn {category, index}, state ->
             progress.(index, total)
@@ -131,34 +145,40 @@ defmodule AwardsVoter.Context.ShowEnrichment do
     end
   end
 
-  def fetch(show, shows, source_key, scope, progress, _opts) do
+  def fetch(show, shows, source_key, scope, progress, opts) do
     with {:ok, categories} <- scope_categories(show, scope),
-         {:ok, nominations} <- fetcher().fetch(source_key) do
+         {:ok, nominations} <- fetch_nominations(source_key, opts) do
       total = length(categories)
 
       {results, state} =
         categories
         |> Enum.with_index(1)
-        |> Enum.map_reduce(initial_state(), fn {category, index}, state ->
-          progress.(index, total)
-          source_category = unique_named(nominations.categories, category.name)
+        |> Enum.map_reduce(
+          Map.merge(initial_state(), %{
+            only_missing: opts[:only_missing] == true,
+            fields: opts[:fields] || []
+          }),
+          fn {category, index}, state ->
+            progress.(index, total)
+            source_category = unique_named(nominations.categories, category.name)
 
-          category_result(
-            category,
-            source_category,
-            show,
-            shows,
-            nominations.source,
-            scope,
-            state
-          )
-        end)
+            category_result(
+              category,
+              source_category,
+              show,
+              shows,
+              nominations.source,
+              scope,
+              state
+            )
+          end
+        )
 
       {:ok, %{source: nominations.source, categories: results, music_state: state}}
     end
   end
 
-  defp achievement_nominee(contestant, count, source_key) do
+  defp achievement_nominee(show, category, contestant, state, source_key) do
     base = %{
       contestant: contestant,
       wiki_url: nil,
@@ -169,93 +189,277 @@ defmodule AwardsVoter.Context.ShowEnrichment do
       achievement: nil
     }
 
-    cond do
-      source_key == "wikidata-awards" and
-          (is_nil(contestant.wiki_url) or contestant.wiki_url == "") ->
-        {%{
-           base
-           | error: "Save an English Wikipedia article link before fetching Wikidata awards."
-         }, count}
+    saved = saved_achievements(show, category, contestant, source_key)
+    state = if saved == [], do: state, else: %{state | saved_hits: state.saved_hits + 1}
 
-      count >= @achievement_nominee_limit ->
-        {%{
-           base
-           | error:
-               "Skipped: this fetch reached the 10-nominee limit. Fetch a smaller scope to continue."
-         }, count}
+    {results, error, state} = achievement_results(contestant, source_key, saved, state)
+    candidates = saved ++ results
+    error = if candidates == [] and is_nil(error), do: "No candidates found.", else: error
+    {%{base | achievement: if(candidates == [], do: nil, else: candidates), error: error}, state}
+  end
+
+  defp achievement_results(%{wiki_url: wiki_url}, "wikidata-awards", _saved, state)
+       when wiki_url in [nil, ""] do
+    {[], "Save an English Wikipedia article link before fetching Wikidata awards.", state}
+  end
+
+  defp achievement_results(contestant, source_key, saved, state) do
+    key = achievement_cache_key(contestant, source_key)
+    cached = Map.get(state.fetched, key) || if(not state.refresh, do: MusicSearchCache.get(key))
+
+    cond do
+      match?({:ok, _}, cached) ->
+        {:ok, candidates} = cached
+        {candidates, nil, %{state | cache_hits: state.cache_hits + 1}}
+
+      saved != [] and not state.refresh and
+          reusable_complete?(saved, contestant, source_key, state) ->
+        {[], nil, state}
+
+      state.requests >= @achievement_nominee_limit ->
+        {[],
+         "Skipped: this fetch reached the 10-nominee limit. Fetch a smaller scope to continue.",
+         state}
 
       true ->
-        case fetch_achievements(contestant, source_key) do
-          {:ok, []} -> {%{base | error: "No candidates found."}, count + 1}
-          {:ok, achievements} -> {%{base | achievement: achievements}, count + 1}
-          {:error, message} -> {%{base | error: message}, count + 1}
-        end
+        request_achievements(contestant, source_key, key, state)
     end
   end
 
-  defp fetch_achievements(contestant, "wikidata-awards") do
+  defp reusable_complete?(_saved, _contestant, _source, %{only_missing: false}), do: true
+
+  defp reusable_complete?(saved, contestant, source, state) do
+    image_complete =
+      "image" not in state.fields or
+        Enum.any?(saved, &is_binary(Map.get(&1, :image_url)))
+
+    required =
+      case source do
+        "igdb-games" -> ["IGDB user rating", "IGDB critic rating"]
+        "wikidata-awards" -> ["Award received", "Nominated for"]
+        _ -> []
+      end
+
+    facts = (contestant.sourced_achievements || []) ++ Enum.flat_map(saved, & &1.facts)
+    metrics = Enum.map(facts, & &1["metric"])
+    facts_complete = "achievements" not in state.fields or Enum.all?(required, &(&1 in metrics))
+    image_complete and facts_complete
+  end
+
+  defp request_achievements(contestant, source_key, key, state) do
+    state = %{state | requests: state.requests + 1}
+
+    case fetch_achievements(contestant, source_key, state.refresh) do
+      {:ok, candidates, true} ->
+        :ok = MusicSearchCache.put(key, candidates)
+        {candidates, nil, %{state | fetched: Map.put(state.fetched, key, {:ok, candidates})}}
+
+      {:ok, candidates, false} ->
+        {candidates, nil, %{state | fetched: Map.put(state.fetched, key, {:ok, candidates})}}
+
+      {:error, %{message: message, retry_after: seconds}} ->
+        {[], message, %{state | retry_after: seconds}}
+
+      {:error, message} ->
+        {[], message, state}
+    end
+  end
+
+  defp maybe_retry_after(state, nil), do: state
+  defp maybe_retry_after(state, seconds), do: Map.put(state, :retry_after, seconds)
+
+  defp achievement_cache_key(contestant, source_key) do
+    case source_key do
+      "wikidata-awards" ->
+        {source_key,
+         Application.get_env(:awards_voter, :wikidata_achievements, WikidataAchievements),
+         contestant.wiki_url}
+
+      "igdb-games" ->
+        {source_key, Application.get_env(:awards_voter, :igdb_achievements, IgdbAchievements),
+         cache_text(contestant.name)}
+
+      "tmdb-tv" ->
+        {source_key, Application.get_env(:awards_voter, :tmdb_achievements, TmdbAchievements),
+         contestant.name}
+
+      "tmdb-movie" ->
+        {source_key, Application.get_env(:awards_voter, :tmdb_achievements, TmdbAchievements),
+         Application.get_env(:awards_voter, :wikipedia_box_office, WikipediaBoxOffice),
+         contestant.name, contestant.wiki_url}
+    end
+  end
+
+  defp saved_achievements(show, category, contestant, source_key) do
+    show.categories
+    |> Enum.reject(&(&1.id == category.id))
+    |> Enum.flat_map(fn other_category ->
+      other_category.contestants
+      |> Enum.filter(&same_nominee?(&1, contestant))
+      |> Enum.flat_map(&saved_candidates(&1, other_category, contestant, source_key))
+    end)
+  end
+
+  defp same_nominee?(%{name: left}, %{name: right}) when is_binary(left) and is_binary(right),
+    do: String.downcase(String.trim(left)) == String.downcase(String.trim(right))
+
+  defp same_nominee?(_, _), do: false
+
+  defp saved_candidates(other, category, contestant, source_key) do
+    facts =
+      (other.sourced_achievements || [])
+      |> Enum.filter(&reusable_fact?(&1, other, contestant, source_key))
+
+    image = reusable_image(other, contestant, source_key)
+
+    urls =
+      (Enum.map(facts, & &1["source_url"]) ++ if(image, do: [image["source_url"]], else: []))
+      |> Enum.uniq()
+
+    Enum.map(urls, fn url ->
+      source = if image && image["source_url"] == url, do: image
+
+      %{
+        name: other.name,
+        description: nil,
+        url: url,
+        note: "Previously approved in #{category.name}. Verify this is the same nominee.",
+        facts: Enum.filter(facts, &(&1["source_url"] == url)),
+        image_url: if(source, do: source["image_url"]),
+        image_source: source
+      }
+    end)
+  end
+
+  defp reusable_fact?(fact, other, contestant, source_key) when is_map(fact) do
+    Contestant.changeset(%Contestant{}, %{name: other.name, sourced_achievements: [fact]}).valid? and
+      saved_source?(fact["provider"], fact["source_url"], source_key, other, contestant)
+  end
+
+  defp reusable_fact?(_, _, _, _), do: false
+
+  defp reusable_image(other, contestant, source_key) do
+    image = other.sourced_image
+
+    if is_map(image) and Contestant.valid_sourced_image?(image) and
+         image["image_url"] == other.image_url and
+         saved_source?(image["provider"], image["source_url"], source_key, other, contestant),
+       do: image
+  end
+
+  defp saved_source?("IGDB", "https://www.igdb.com/games/" <> _, "igdb-games", _, _),
+    do: true
+
+  defp saved_source?("TMDB", "https://www.themoviedb.org/movie/" <> _, "tmdb-movie", _, _),
+    do: true
+
+  defp saved_source?("TMDB", "https://www.themoviedb.org/tv/" <> _, "tmdb-tv", _, _),
+    do: true
+
+  defp saved_source?(provider, _url, source_key, other, contestant)
+       when {provider, source_key} in [
+              {"Wikidata", "wikidata-awards"},
+              {"Wikipedia", "tmdb-movie"}
+            ] do
+    is_binary(contestant.wiki_url) and contestant.wiki_url != "" and
+      contestant.wiki_url == other.wiki_url
+  end
+
+  defp saved_source?(_, _, _, _, _), do: false
+
+  defp fetch_achievements(contestant, "wikidata-awards", _refresh) do
     provider = Application.get_env(:awards_voter, :wikidata_achievements, WikidataAchievements)
 
     case provider.fetch(contestant.wiki_url) do
-      {:ok, achievement} -> {:ok, [achievement]}
+      {:ok, achievement} -> {:ok, [achievement], true}
       error -> error
     end
   end
 
-  defp fetch_achievements(contestant, "tmdb-movie") do
+  defp fetch_achievements(contestant, "tmdb-movie", refresh) do
     provider = Application.get_env(:awards_voter, :tmdb_achievements, TmdbAchievements)
+    result = tmdb_movie_candidates(provider, contestant.name, refresh)
 
-    case provider.fetch(contestant.name, :movie) do
+    case result do
       {:ok, candidates} ->
         if candidates == [] or Enum.any?(candidates, &(not has_revenue?(&1))) do
-          wikipedia_fallback(contestant, candidates, nil)
+          wikipedia_fallback(contestant, candidates, nil, refresh)
         else
-          {:ok, candidates}
+          {:ok, candidates, true}
         end
 
       {:error, message} ->
-        wikipedia_fallback(contestant, [], message)
+        wikipedia_fallback(contestant, [], message, refresh)
     end
   end
 
-  defp fetch_achievements(contestant, "tmdb-tv") do
+  defp fetch_achievements(contestant, "tmdb-tv", _refresh) do
     provider = Application.get_env(:awards_voter, :tmdb_achievements, TmdbAchievements)
-    provider.fetch(contestant.name, :tv)
+    cacheable_result(provider.fetch(contestant.name, :tv))
   end
 
-  defp fetch_achievements(contestant, "igdb-games") do
+  defp fetch_achievements(contestant, "igdb-games", _refresh) do
     provider = Application.get_env(:awards_voter, :igdb_achievements, IgdbAchievements)
-    provider.fetch(contestant.name)
+    cacheable_result(provider.fetch(contestant.name))
   end
+
+  defp tmdb_movie_candidates(provider, name, refresh) do
+    cached_provider_result({:tmdb_movie_candidates, provider, name}, refresh, fn ->
+      provider.fetch(name, :movie)
+    end)
+  end
+
+  defp cached_provider_result(key, refresh, fetch) do
+    cached = if not refresh, do: MusicSearchCache.get(key)
+
+    case cached do
+      {:ok, candidates} ->
+        {:ok, candidates}
+
+      _ ->
+        case fetch.() do
+          {:ok, value} = result ->
+            :ok = MusicSearchCache.put(key, value)
+            result
+
+          error ->
+            error
+        end
+    end
+  end
+
+  defp cacheable_result({:ok, candidates}), do: {:ok, candidates, true}
+  defp cacheable_result(error), do: error
 
   defp has_revenue?(candidate) do
     Enum.any?(candidate.facts, &(&1["provider"] == "TMDB" and &1["metric"] == "Reported revenue"))
   end
 
-  defp wikipedia_fallback(contestant, candidates, tmdb_error) do
+  defp wikipedia_fallback(contestant, candidates, tmdb_error, refresh) do
     provider = Application.get_env(:awards_voter, :wikipedia_box_office, WikipediaBoxOffice)
     reason = tmdb_error || if(candidates == [], do: "TMDB found no candidates.", else: nil)
+    key = {:wikipedia_box_office, provider, contestant.wiki_url}
 
-    case provider.fetch(contestant.wiki_url) do
+    result = cached_provider_result(key, refresh, fn -> provider.fetch(contestant.wiki_url) end)
+
+    case result do
       {:ok, candidate} ->
         note = Enum.join(Enum.reject([reason, candidate.note], &is_nil/1), " ")
-        {:ok, candidates ++ [%{candidate | note: note}]}
+        {:ok, candidates ++ [%{candidate | note: note}], is_nil(tmdb_error)}
 
       {:error, message} when candidates == [] ->
         {:error, Enum.join(Enum.reject([reason, message], &is_nil/1), " ")}
 
       {:error, message} ->
-        {:ok,
-         Enum.map(candidates, fn candidate ->
-           if has_revenue?(candidate) do
-             candidate
-           else
-             %{
-               candidate
-               | note: Enum.join(Enum.reject([candidate.note, message], &is_nil/1), " ")
-             }
-           end
-         end)}
+        {:ok, Enum.map(candidates, &fallback_warning(&1, message)), false}
+    end
+  end
+
+  defp fallback_warning(candidate, message) do
+    if has_revenue?(candidate) do
+      candidate
+    else
+      %{candidate | note: Enum.join(Enum.reject([candidate.note, message], &is_nil/1), " ")}
     end
   end
 
@@ -274,7 +478,7 @@ defmodule AwardsVoter.Context.ShowEnrichment do
   end
 
   defp trailer_nominee(show, category, contestant, medium, state) do
-    saved = saved_trailers(show, category, contestant)
+    saved = saved_trailers(show, category, contestant, state.category_kinds)
     state = if saved == [], do: state, else: %{state | saved_hits: state.saved_hits + 1}
 
     {searched, error, state} =
@@ -300,9 +504,12 @@ defmodule AwardsVoter.Context.ShowEnrichment do
      }, state}
   end
 
-  defp saved_trailers(show, category, contestant) do
+  defp saved_trailers(show, category, contestant, category_kinds) do
     show.categories
-    |> Enum.reject(&(&1.id == category.id))
+    |> Enum.reject(fn other ->
+      other.id == category.id or
+        (is_map(category_kinds) and Map.get(category_kinds, other.id) != "game")
+    end)
     |> Enum.flat_map(fn other_category ->
       other_category.contestants
       |> Enum.filter(fn other ->
@@ -321,7 +528,7 @@ defmodule AwardsVoter.Context.ShowEnrichment do
 
   defp trailer_search(title, medium, state) do
     search = Application.get_env(:awards_voter, :youtube_search, YouTubeSearch)
-    key = {search, title, medium}
+    key = {search, cache_text(title), medium}
 
     case MusicSearchCache.get(key) do
       {:ok, candidates} ->
@@ -342,6 +549,9 @@ defmodule AwardsVoter.Context.ShowEnrichment do
           {:ok, candidates} ->
             :ok = MusicSearchCache.put(key, candidates)
             {candidates, nil, state}
+
+          {:error, %{message: message, retry_after: seconds}} ->
+            {[], message, %{state | error: message, retry_after: seconds}}
 
           {:error, message} ->
             {[], message, %{state | error: message}}
@@ -410,6 +620,43 @@ defmodule AwardsVoter.Context.ShowEnrichment do
     do: max(div(deadline - System.monotonic_time(:millisecond) + 999, 1000), 0)
 
   defp fetcher, do: Application.get_env(:awards_voter, :nomination_fetcher, NominationImport)
+  defp blank?(value), do: is_nil(value) or (is_binary(value) and String.trim(value) == "")
+
+  defp cache_text(value) when is_binary(value) do
+    if Process.get(:durable_enrichment_cache),
+      do: value |> String.trim() |> String.downcase(),
+      else: value
+  end
+
+  defp cache_text(value), do: value
+
+  defp fetch_nominations(source_key, opts) do
+    if opts[:durable_cache] do
+      key = {:nominations, fetcher(), source_key}
+
+      case MusicSearchCache.get(key) do
+        {:ok, nominations} ->
+          {:ok, nominations}
+
+        :miss ->
+          fetch_and_cache_nominations(source_key, key)
+      end
+    else
+      fetcher().fetch(source_key)
+    end
+  end
+
+  defp fetch_and_cache_nominations(source_key, key) do
+    case fetcher().fetch(source_key) do
+      {:ok, nominations} = result ->
+        :ok = MusicSearchCache.put(key, nominations)
+        result
+
+      error ->
+        error
+    end
+  end
+
   defp music_search, do: Application.get_env(:awards_voter, :music_search, MusicSearch)
 
   defp scope_categories(%Show{categories: categories}, :show), do: {:ok, categories}
@@ -496,7 +743,14 @@ defmodule AwardsVoter.Context.ShowEnrichment do
       if source.family == "Grammy", do: performer_from_credits(Map.get(nominee, :description))
 
     searches =
-      music_searches(nominee, category, source.family, title, artist, credit_artist)
+      if Map.get(state, :only_missing, false) and
+           ("music" not in state.fields or
+              (not blank?(contestant.music_url) and
+                 (not blank?(contestant.embed_url) or not blank?(contestant.spotify_url)))) do
+        []
+      else
+        music_searches(nominee, category, source.family, title, artist, credit_artist)
+      end
 
     {music, music_note, error, pending_searches, state} =
       nominee_music(searches, source.family, nominee.name, artist, credit_artist, state)
@@ -586,7 +840,7 @@ defmodule AwardsVoter.Context.ShowEnrichment do
     do: {[], "No Apple Music candidates found.", nil, [], state}
 
   defp run_searches([{title, artist, kind, origin} | rest] = searches, state, progress) do
-    key = {music_search(), title, artist, kind}
+    key = {music_search(), cache_text(title), cache_text(artist), kind}
 
     case MusicSearchCache.get(key) do
       {:ok, candidates} ->
@@ -724,8 +978,9 @@ defmodule AwardsVoter.Context.ShowEnrichment do
     with {:ok, updated} <- apply_selections(original, preview, selections, descriptions) do
       Repo.transaction(fn -> save_locked(original, updated) end)
       |> case do
-        {:ok, _} ->
-          {:ok, updated}
+        {:ok, saved} ->
+          AwardsVoter.Context.Catalog.notify(saved.id)
+          {:ok, saved}
 
         {:error, :stale} ->
           {:error,
@@ -743,25 +998,219 @@ defmodule AwardsVoter.Context.ShowEnrichment do
 
   def save(_, _, _, _), do: {:error, "Invalid selections; nothing was saved."}
 
-  defp save_locked(original, updated) do
-    record =
-      Repo.one(from show in ShowTable, where: show.id == ^original.id, lock: "FOR UPDATE")
+  def background_choices(preview, fields) do
+    for result <- preview.categories,
+        nominee <- result.contestants,
+        choice <- contestant_choices(result.category, nominee),
+        background_choice?(choice, nominee.contestant, fields),
+        do: choice
+  end
+
+  defp background_choice?(%{field: :wiki_url}, contestant, fields),
+    do: "wiki_url" in fields and blank?(contestant.wiki_url)
+
+  defp background_choice?(%{field: :youtube_url}, contestant, fields),
+    do: "youtube_url" in fields and blank?(contestant.youtube_url)
+
+  defp background_choice?(%{field: :music_url}, contestant, fields),
+    do: "music" in fields and blank?(contestant.music_url)
+
+  defp background_choice?(%{field: :embed_url}, contestant, fields),
+    do: "music" in fields and blank?(contestant.embed_url) and blank?(contestant.spotify_url)
+
+  defp background_choice?(%{field: :sourced_image}, contestant, fields),
+    do: "image" in fields and blank?(contestant.image_url)
+
+  defp background_choice?(%{field: :sourced_achievement, value: selected}, contestant, fields) do
+    "achievements" in fields and
+      not Enum.any?(contestant.sourced_achievements || [], fn fact ->
+        fact["provider"] == selected["provider"] and fact["metric"] == selected["metric"]
+      end)
+  end
+
+  defp background_choice?(_, _, _), do: false
+
+  def save_background(original, preview, selections, fields) when is_map(selections) do
+    available = background_choices(preview, fields)
+
+    selected =
+      Enum.flat_map(selections, fn {key, value} ->
+        Enum.filter(available, &(&1.key == key and &1.choice == value))
+      end)
 
     cond do
-      is_nil(record) -> Repo.rollback(:missing)
-      record.data != original -> Repo.rollback(:stale)
-      true -> update_record(record, updated)
+      map_size(selections) == 0 ->
+        {:error, "Select at least one suggestion to save."}
+
+      length(selected) != map_size(selections) ->
+        {:error, "Invalid or already populated selection; nothing was saved."}
+
+      true ->
+        save_background_transaction(original, selected, selections)
     end
   end
 
-  defp update_record(record, updated) do
-    case record
-         |> change()
-         |> put_embed(:data, Show.changeset(record.data, Show.to_map(updated)))
-         |> Repo.update() do
-      {:ok, saved} -> saved
-      {:error, _changeset} -> Repo.rollback(:invalid)
+  def save_background(_, _, _, _), do: {:error, "Invalid selections; nothing was saved."}
+
+  def shared_selection_details(original, preview, selections, fields) do
+    available = background_choices(preview, fields)
+
+    selected =
+      Enum.flat_map(selections, fn {key, value} ->
+        Enum.filter(available, &(&1.key == key and &1.choice == value))
+      end)
+
+    if map_size(selections) == 0 or length(selected) != map_size(selections) do
+      {:error, "Select valid suggestions before saving."}
+    else
+      case apply_valid_selections(original, selected, selections) do
+        {:ok, updated} ->
+          {:ok, selected_details(original, updated, hd(selected))}
+
+        error ->
+          error
+      end
     end
+  end
+
+  defp save_background_transaction(original, selected, selections) do
+    Repo.transaction(fn -> save_background_locked(original, selected, selections) end)
+    |> case do
+      {:ok, show} ->
+        {:ok, show}
+
+      {:error, :missing} ->
+        {:error, "This show no longer exists; nothing was saved."}
+
+      {:error, :stale} ->
+        {:error, "The selected nominee or fields changed since fetching; nothing was saved."}
+
+      {:error, :invalid} ->
+        {:error, "The show could not be validated; nothing was saved."}
+    end
+  end
+
+  defp selected_details(original, updated, choice) do
+    old = selected_nominee(original, choice)
+    new = selected_nominee(updated, choice)
+
+    for field <- AwardsVoter.Context.Entities.fields(),
+        Map.get(old, field) != Map.get(new, field),
+        into: %{},
+        do: {field, Map.get(new, field)}
+  end
+
+  defp selected_nominee(show, choice) do
+    show.categories
+    |> Enum.find(&(&1.id == choice.category_id))
+    |> Map.fetch!(:contestants)
+    |> Enum.find(&(&1.id == choice.contestant_id))
+  end
+
+  defp save_background_locked(original, selected, selections) do
+    current = ShowTable.lock(original.id)
+    if current == :not_found, do: Repo.rollback(:missing)
+    if not background_unchanged?(original, current, selected), do: Repo.rollback(:stale)
+
+    case apply_valid_selections(current, selected, selections) do
+      {:ok, updated} -> update_record(current, updated)
+      {:error, _} -> Repo.rollback(:invalid)
+    end
+  end
+
+  defp background_unchanged?(original, current, selected) do
+    original.name == current.name and original.family == current.family and
+      original.subject_tags == current.subject_tags and
+      Enum.all?(selected, &background_nominee_unchanged?(original, current, &1))
+  end
+
+  defp background_nominee_unchanged?(original, current, choice) do
+    with old_category when not is_nil(old_category) <-
+           Enum.find(original.categories, &(&1.id == choice.category_id)),
+         new_category when not is_nil(new_category) <-
+           Enum.find(current.categories, &(&1.id == choice.category_id)),
+         old when not is_nil(old) <-
+           Enum.find(old_category.contestants, &(&1.id == choice.contestant_id)),
+         new when not is_nil(new) <-
+           Enum.find(new_category.contestants, &(&1.id == choice.contestant_id)) do
+      old_category.name == new_category.name and old.name == new.name and
+        background_field_value(old, choice) == background_field_value(new, choice)
+    else
+      _ -> false
+    end
+  end
+
+  defp background_field_value(contestant, %{field: :sourced_image}),
+    do: {contestant.image_url, contestant.sourced_image}
+
+  defp background_field_value(contestant, %{field: :music_url}),
+    do: {contestant.music_url, contestant.music_label}
+
+  defp background_field_value(contestant, %{field: :embed_url}),
+    do: {contestant.embed_url, contestant.spotify_url}
+
+  defp background_field_value(contestant, %{field: :sourced_achievement, value: selected}) do
+    Enum.filter(contestant.sourced_achievements || [], fn fact ->
+      fact["provider"] == selected["provider"] and fact["metric"] == selected["metric"]
+    end)
+  end
+
+  defp background_field_value(contestant, choice), do: Map.fetch!(contestant, choice.field)
+
+  defp save_locked(original, updated) do
+    current = ShowTable.lock(original.id)
+
+    cond do
+      current == :not_found -> Repo.rollback(:missing)
+      current != original -> Repo.rollback(:stale)
+      true -> update_record(current, updated)
+    end
+  end
+
+  defp update_record(current, updated) do
+    alias AwardsVoter.Context.Entities
+
+    previous =
+      Map.new(
+        for category <- current.categories,
+            nominee <- category.contestants,
+            do: {nominee.id, nominee}
+      )
+
+    changes =
+      for category <- updated.categories,
+          nominee <- category.contestants,
+          old = Map.fetch!(previous, nominee.id),
+          attrs =
+            Map.reject(Entities.details(nominee), fn {field, value} ->
+              Map.get(old, field) == value
+            end),
+          attrs != %{} do
+        {Entities.nomination(nominee.id), attrs}
+      end
+
+    changes
+    |> Enum.group_by(fn {n, _attrs} -> n.entity_id end)
+    |> Enum.each(fn {_entity, entries} ->
+      {nomination, _} = hd(entries)
+
+      attrs = Enum.reduce(entries, %{}, &merge_detail_entry/2)
+
+      case Entities.approve(current.id, nomination.id, attrs, nomination.entity_revision_id) do
+        {:ok, _} -> :ok
+        {:error, _} -> Repo.rollback(:invalid)
+      end
+    end)
+
+    shared = ShowTable.get(current.id)
+
+    categories =
+      Enum.map(shared.categories, fn category ->
+        edited = Enum.find(updated.categories, &(&1.id == category.id))
+        %{category | description: edited.description}
+      end)
+
+    AwardsVoter.Context.Catalog.persist_show(%{shared | categories: categories})
   end
 
   defp apply_selections(show, preview, selections, descriptions) do
@@ -782,6 +1231,13 @@ defmodule AwardsVoter.Context.ShowEnrichment do
       apply_valid_selections(show, selected, selections)
     end
   end
+
+  defp merge_detail_entry({_n, attrs}, acc),
+    do: Map.merge(acc, attrs, &merge_detail_field/3)
+
+  defp merge_detail_field(:sourced_achievements, left, right), do: Enum.uniq(left ++ right)
+  defp merge_detail_field(_field, same, same), do: same
+  defp merge_detail_field(_field, _left, _right), do: Repo.rollback(:invalid)
 
   defp apply_valid_selections(show, selected, selections) do
     if length(selected) != map_size(selections) or Enum.any?(selected, &is_nil(&1.value)) do
@@ -833,6 +1289,7 @@ defmodule AwardsVoter.Context.ShowEnrichment do
             category_id: category.id,
             contestant_id: id,
             field: :wiki_url,
+            label: "Wikipedia article",
             value: result.wiki_url
           }
         ]
@@ -850,6 +1307,8 @@ defmodule AwardsVoter.Context.ShowEnrichment do
           category_id: category.id,
           contestant_id: id,
           field: :music_url,
+          label:
+            "#{candidate.title} — #{candidate.artist}#{if Map.get(candidate, :album), do: " (#{candidate.album})", else: ""}",
           value: candidate.url,
           music_label:
             if(Map.get(candidate, :example),
@@ -871,6 +1330,7 @@ defmodule AwardsVoter.Context.ShowEnrichment do
                 category_id: category.id,
                 contestant_id: id,
                 field: :embed_url,
+                label: "#{candidate.title} — #{candidate.artist}",
                 value: candidate.url
               }
             ]
@@ -891,6 +1351,7 @@ defmodule AwardsVoter.Context.ShowEnrichment do
           category_id: category.id,
           contestant_id: id,
           field: :youtube_url,
+          label: "#{candidate.title} — #{candidate.channel}",
           value: candidate.url
         }
       end)
@@ -905,15 +1366,17 @@ defmodule AwardsVoter.Context.ShowEnrichment do
     case Map.get(result, :achievement) do
       achievements when is_list(achievements) ->
         achievements
-        |> Enum.flat_map(& &1.facts)
+        |> Enum.flat_map(fn candidate -> Enum.map(candidate.facts, &{candidate, &1}) end)
         |> Enum.with_index()
-        |> Enum.map(fn {fact, index} ->
+        |> Enum.map(fn {{candidate, fact}, index} ->
           %{
             key: "contestant:#{id}:achievement:#{index}",
             choice: "1",
             category_id: category.id,
             contestant_id: id,
             field: :sourced_achievement,
+            label:
+              "#{candidate.name} — #{fact["provider"]} — #{fact["metric"]}: #{fact["value"]}",
             value: fact
           }
         end)
@@ -947,6 +1410,7 @@ defmodule AwardsVoter.Context.ShowEnrichment do
           category_id: category.id,
           contestant_id: id,
           field: :sourced_image,
+          label: "#{candidate.name} — image from #{source["provider"]}",
           value: %{image_url: url, sourced_image: source}
         }
       ]
@@ -1027,11 +1491,11 @@ defmodule AwardsVoter.Context.ShowEnrichment do
     end
   end
 
-  defp achievement_nominees(category, scope, count, source_key) do
+  defp achievement_nominees(show, category, scope, state, source_key) do
     category
     |> scoped_contestants(scope)
-    |> Enum.map_reduce(count, fn contestant, count ->
-      achievement_nominee(contestant, count, source_key)
+    |> Enum.map_reduce(state, fn contestant, state ->
+      achievement_nominee(show, category, contestant, state, source_key)
     end)
   end
 end

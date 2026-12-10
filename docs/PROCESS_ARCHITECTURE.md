@@ -6,7 +6,8 @@ AwardsVoter is a single OTP application built around one top-level supervisor.
 Its processes serve three main roles:
 
 1. manage PostgreSQL connections and production migrations;
-2. serve Phoenix HTTP, LiveView, static assets, and PubSub traffic.
+2. serve Phoenix HTTP, LiveView, static assets, and PubSub traffic;
+3. run persistent nominee enrichment work.
 
 The application has no process per domain record. HTTP and LiveView
 processes use the Ecto repository's database connection pool.
@@ -25,6 +26,8 @@ flowchart TD
     Poller[:telemetry_poller]
     PubSub[Phoenix.PubSub<br/>AwardsVoter.PubSub]
     Endpoint[AwardsVoter.Web.Endpoint<br/>Phoenix Endpoint]
+    Tasks[Enrichment task supervisor]
+    Worker[Enrichment worker]
 
     VM --> App
     App --> Sup
@@ -34,11 +37,15 @@ flowchart TD
     Telemetry --> Poller
     Sup --> PubSub
     Sup --> Endpoint
+    Sup --> Tasks
+    Sup --> Worker
 ```
 
 `AwardsVoter.Context.Application.start/2` creates
 `AwardsVoter.Context.Supervisor` with `strategy: :one_for_one`. The supervisor
-starts the repository, production migrator, telemetry, PubSub, and endpoint.
+starts the repository, production migrator, telemetry, PubSub, endpoint, and
+the enrichment task supervisor and worker. The worker is disabled in tests
+unless started explicitly.
 
 An abnormal child failure restarts only that child.
 
@@ -60,6 +67,7 @@ sequenceDiagram
     Sup->>Children: start Telemetry
     Sup->>Children: start Phoenix.PubSub
     Sup->>Children: start Web.Endpoint
+    Sup->>Children: start enrichment task supervisor and worker
     Sup-->>Beam: {:ok, supervisor_pid}
 ```
 
@@ -72,6 +80,28 @@ runtime configuration changes to `AwardsVoter.Web.Endpoint`.
 use `AwardsVoter.Repo` to read and write PostgreSQL. Batch saves run in
 transactions; the database manages concurrent access. Production migrations
 run before the endpoint starts.
+
+`Catalog` persists relational shows/categories/nominations and batch-loads
+their pinned entity revisions into the existing form/presentation models.
+`Entities` owns identity linking and immutable revision approval. Catalog
+mutations share a PostgreSQL advisory transaction lock; editor saves merge
+original/current/updated values by ID and reject conflicting changes.
+Relational votes and winners reference nomination IDs, not copied names.
+Ballot projection batch-loads the shows and detail revisions, including
+archived records needed to interpret saved selections.
+
+Enrichment jobs, work items, candidates and drafts are also stored in
+PostgreSQL. A leased, fenced claim coordinates a single active work item across
+instances; requests run outside database transactions. A restarted worker
+recovers expired claims, so an interrupted request can be repeated. A bounded
+24-hour database cache stores successful search results, while provider
+cooldowns coordinate retries. Review saves lock the show and check selected
+fields against the snapshot before applying them. Work is grouped by entity
+and provider, filtering intentional suppression per target before grouping.
+One approved revision updates the show's active linked nominations together.
+Existing other shows retain their pins until explicitly updated. Job payloads
+use a versioned JSON envelope, not serialized Erlang presentation structs;
+provider provenance retains its original string-keyed JSON metadata.
 
 The legacy DETS/S3 backup server is not started and does not back up
 PostgreSQL. Gigalixir's free database provides no automatic backups.

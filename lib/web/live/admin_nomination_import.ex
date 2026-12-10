@@ -211,6 +211,9 @@ defmodule AwardsVoter.Web.AdminNominationImport do
      )}
   end
 
+  def handle_async(:fetch, {:ok, {:error, %{message: message}}}, socket),
+    do: {:noreply, assign(socket, loading: false, error: message)}
+
   def handle_async(:fetch, {:ok, {:error, message}}, socket),
     do: {:noreply, assign(socket, loading: false, error: message)}
 

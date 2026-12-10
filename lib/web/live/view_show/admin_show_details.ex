@@ -2,7 +2,7 @@ defmodule AwardsVoter.Web.AdminShowDetails do
   use AwardsVoter.Web, :live_view
   on_mount AwardsVoter.Web.AdminAuth
 
-  alias AwardsVoter.Context.{Admin, MusicSearch}
+  alias AwardsVoter.Context.{Admin, Catalog, MusicSearch}
   alias AwardsVoter.Context.Models.Show
 
   def render(assigns) do
@@ -58,20 +58,20 @@ defmodule AwardsVoter.Web.AdminShowDetails do
 
   def handle_event(
         "set_as_winner",
-        %{"category_name" => category_name, "contestant_name" => contestant_name},
+        %{"category_id" => category_id, "nomination_id" => nomination_id},
         %{assigns: %{show: show}} = socket
       ) do
-    :ok =
-      Admin.set_category_winner(show, category_name, contestant_name)
-      |> Admin.save_show()
+    case Catalog.set_winner(show.id, category_id, nomination_id) do
+      {:ok, updated} ->
+        AwardsVoter.Web.Endpoint.broadcast_from!(self(), "show:#{show.id}", "winner_updated", %{
+          category: category_id,
+          contestant: nomination_id
+        })
 
-    AwardsVoter.Web.Endpoint.broadcast_from!(self(), "show:#{show.id}", "winner_updated", %{
-      category: category_name,
-      contestant: contestant_name
-    })
+        {:noreply, assign(socket, :show, updated)}
 
-    updated_show = Admin.get_show_by_id(show.id)
-    socket = assign(socket, :show, updated_show)
-    {:noreply, socket}
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, reason)}
+    end
   end
 end

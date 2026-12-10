@@ -12,7 +12,7 @@
             <thead><tr><th>Category</th><th>Selection</th></tr></thead>
             <tbody>
                 <%= for category <- @show.categories do %>
-                    <tr><td><%= category.name %></td><td><%= Map.get(@vote_map, category.name) || "Not selected" %></td></tr>
+                    <tr><td><%= category.name %></td><td><%= selected_nominee_name(category, @vote_map) %></td></tr>
                 <% end %>
             </tbody>
         </table>
@@ -42,7 +42,7 @@
         <% end %>
         <div class="flex flex-col mb-4 justify-evenly text-lg w-11/12 md:w-9/12" >
             <%= for contestant <- @current_category.contestants do %>
-                <div phx-click="update_vote" phx-value-vote="<%= contestant.name %>" class="cursor-pointer flex flex-col md:flex-row mb-4 bg-white rounded justify-center items-center <%= if matching_contestant?(@vote_map, @current_category, contestant) do %> bg-yellow-200 <% end %>">
+                <div phx-click="update_vote" phx-value-vote="<%= contestant.id %>" class="cursor-pointer flex flex-col md:flex-row mb-4 bg-white rounded justify-center items-center <%= if matching_contestant?(@vote_map, @current_category, contestant) do %> bg-yellow-200 <% end %>">
                     <aside class="mr-6 ml-2">
                         <%= if url = sourced_image_url(contestant) do %>
                         <div class="h-[150px] w-[120px] flex items-center justify-center bg-white">
@@ -103,9 +103,9 @@
             </div>
         </div>
         <% end %>
-        <button phx-click="next_category" phx-value-category="<%=@current_category.name %>" class="bg-yellow-500 hover:bg-yellow-400 rounded p-2 mr-2 font-bold mb-4 md:mb-16">Go to Next Category</button>
-        <button phx-click="prev_category" phx-value-category="<%=@current_category.name %>" class="bg-yellow-500 hover:bg-yellow-400 rounded p-2 mr-2 font-bold mb-4 md:mb-16 md:hidden">Go to Previous Category</button>
-        <button phx-click="reset_vote" phx-value-category="<%=@current_category.name %>" class="bg-yellow-500 hover:bg-yellow-400 rounded p-2 mr-2 font-bold mb-8 md:mb-16">Reset Selection</button>
+        <button phx-click="next_category" phx-value-category="<%=@current_category.id %>" class="bg-yellow-500 hover:bg-yellow-400 rounded p-2 mr-2 font-bold mb-4 md:mb-16">Go to Next Category</button>
+        <button phx-click="prev_category" phx-value-category="<%=@current_category.id %>" class="bg-yellow-500 hover:bg-yellow-400 rounded p-2 mr-2 font-bold mb-4 md:mb-16 md:hidden">Go to Previous Category</button>
+        <button phx-click="reset_vote" phx-value-category="<%=@current_category.id %>" class="bg-yellow-500 hover:bg-yellow-400 rounded p-2 mr-2 font-bold mb-8 md:mb-16">Reset Selection</button>
 
         <p>When you're done with all your votes, hit the Submit button below. You can always come back and finish or update your votes, until the show starts!</p>
         <br>

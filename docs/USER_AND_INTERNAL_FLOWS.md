@@ -53,11 +53,40 @@ flowchart TD
    and contestants. Editor changes are persisted when the show is submitted.
 3. As winners are known, the admin selects a contestant as a category winner.
    The show is saved and a `winner_updated` event is broadcast.
-4. The admin can also delete a show. The delete operation removes the show
-   record; it does not delete associated ballot records.
+4. The admin can also archive a show. It disappears from normal queries;
+   referenced categories, nominations and ballots remain stored.
+
+Admins can tag a show with multiple subject areas and start **Find missing
+details** for a show, category or nominee. Video Games and Music have automatic
+presets; the other tags do not yet have presets. Category types are confirmed
+before type-specific searches, and a nomination page must match the show and
+family. Work, progress, candidates and drafts are persisted in PostgreSQL.
+Searches continue without the page, resume after restart, and share a bounded
+24-hour durable cache. Temporary failures are retried with provider cooldowns;
+an interrupted request can run again. A saved Wikipedia link unblocks its
+Wikidata work. Suggestions require explicit review and selected fields are
+checked against concurrent changes. Linked nominations share one search per
+entity/provider and one review lists the affected categories. Reviewed cards
+are hidden by default and reviews open inline. Completed and cancelled jobs
+can be discarded explicitly.
+
+The advanced source-by-source review remains available. Its successful IGDB,
+TMDB and Wikidata results use the temporary in-memory cache. Previously
+approved details are immediately reused after confirmed identity linking.
+Unlinked name-only matches and unapproved cached results remain suggestions.
+Both advanced and background approvals update shared revisions for the show,
+preserving nomination-specific overrides.
+
+Use the shared-details page to batch-link appearances of the same subject,
+compare revision values/source dates, approve common details, or explicitly
+apply a revision to selected other shows. Existing shows do not silently
+inherit newer images or achievements. Associations keep a performer's related
+game separate from their own identity; JSON overrides distinguish inheritance
+from an intentionally hidden field.
 
 Sources: [AdminController](../lib/web/controllers/admin_controller.ex),
 [AdminNominationImport](../lib/web/live/admin_nomination_import.ex),
+[AdminEnrichmentJobs](../lib/web/live/admin_enrichment_jobs.ex),
 [AdminShowEdit](../lib/web/live/edit_show/admin_show_edit.ex), and
 [AdminShowDetails](../lib/web/live/view_show/admin_show_details.ex).
 
@@ -118,7 +147,7 @@ flowchart LR
 ```
 
 - The scoreboard displays ballot names, vote counts, correct counts, and
-  percentages. Scores compare selected contestant names with the current
+  percentages. Scores compare selected nomination IDs with the current
   show's recorded winners.
 - The summary presents category-level ballot information. The scoreboard can
   link to ballot viewing or comparison once its ballot-view condition is met:

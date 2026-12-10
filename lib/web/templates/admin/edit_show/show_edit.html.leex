@@ -2,7 +2,7 @@
   <nav class="flex flex-wrap gap-3 mb-6" aria-label="Show navigation">
     <%= link("Back to Show", to: Routes.admin_path(@socket, :get_show, @original_show), class: "text-blue-700 border-b border-blue-700 font-semibold", data: [editor_navigation: true]) %>
     <%= link("Back to All Shows", to: Routes.admin_path(@socket, :list_shows), class: "text-blue-700 border-b border-blue-700 font-semibold", data: [editor_navigation: true]) %>
-    <a href="/admin/shows/<%= @original_show.id %>/details" data-editor-navigation class="text-blue-700 border-b border-blue-700 font-semibold">Fetch details</a>
+    <a href="/admin/shows/<%= @original_show.id %>/details/automatic" data-editor-navigation class="text-blue-700 border-b border-blue-700 font-semibold">Find missing details</a>
   </nav>
 
   <h1 class="text-2xl font-bold mb-3">Edit <%= @original_show.name %></h1>
@@ -38,7 +38,7 @@
     <section class="bg-white border border-gray-300 rounded-lg p-4 mb-6" aria-label="Selected category">
       <h2 class="text-xl font-bold mb-3"><%= if @selected_category_name == "", do: "New category", else: @selected_category_name %></h2>
       <%= if @selected_category_name != "" do %>
-        <a href="/admin/shows/<%= @original_show.id %>/details?<%= URI.encode_query(%{category: get_category(@updated_show, @selected_category_name).id}) %>" data-editor-navigation class="text-blue-700 border-b border-blue-700 font-semibold">Fetch category details</a>
+        <a href="/admin/shows/<%= @original_show.id %>/details/automatic?<%= URI.encode_query(%{category: get_category(@updated_show, @selected_category_name).id}) %>" data-editor-navigation class="text-blue-700 border-b border-blue-700 font-semibold">Find missing category details</a>
       <% end %>
       <%= Phoenix.Component.live_component(%{module: AwardsVoter.Web.EditCategoryDetails, id: "category", show: @updated_show, category_name: @selected_category_name}) %>
       <%= if @selected_category_name != "" do %>
@@ -58,7 +58,7 @@
           <section class="mt-6 border-t border-gray-300 pt-4" aria-label="Selected nominee">
             <h3 class="text-lg font-bold mb-3"><%= if @selected_contestant_name == "", do: "New nominee", else: @selected_contestant_name %></h3>
             <%= if @selected_contestant_name != "" do %>
-              <a href="/admin/shows/<%= @original_show.id %>/details?<%= URI.encode_query(%{category: get_category(@updated_show, @selected_category_name).id, contestant: Enum.find(get_category(@updated_show, @selected_category_name).contestants, &(&1.name == @selected_contestant_name)).id}) %>" data-editor-navigation class="text-blue-700 border-b border-blue-700 font-semibold">Fetch nominee details</a>
+              <a href="/admin/shows/<%= @original_show.id %>/details/automatic?<%= URI.encode_query(%{category: get_category(@updated_show, @selected_category_name).id, contestant: Enum.find(get_category(@updated_show, @selected_category_name).contestants, &(&1.name == @selected_contestant_name)).id}) %>" data-editor-navigation class="text-blue-700 border-b border-blue-700 font-semibold">Find missing nominee details</a>
             <% end %>
             <%= Phoenix.Component.live_component(%{module: AwardsVoter.Web.EditContestantDetails, id: "contestant", show: @updated_show, category_name: @selected_category_name, contestant_name: @selected_contestant_name}) %>
             <%= if @selected_contestant_name != "" do %>

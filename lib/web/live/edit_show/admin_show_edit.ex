@@ -30,9 +30,13 @@ defmodule AwardsVoter.Web.AdminShowEdit do
         %{"show" => show},
         %{assigns: %{updated_show: updated_show}} = socket
       ) do
-    {:ok, new_show} = Show.update(updated_show, show)
-    socket = assign(socket, :updated_show, new_show)
-    {:noreply, socket}
+    case Show.update(updated_show, show) do
+      {:ok, new_show} ->
+        {:noreply, assign(socket, :updated_show, new_show)}
+
+      {:errors, _changeset} ->
+        {:noreply, put_flash(socket, :error, "Show details are invalid; nothing was applied.")}
+    end
   end
 
   def handle_event(
@@ -242,8 +246,10 @@ defmodule AwardsVoter.Web.AdminShowEdit do
   end
 
   def handle_event("submit_save", _params, %{assigns: %{updated_show: show}} = socket) do
-    :ok = Admin.save_show(show)
-    {:noreply, redirect(socket, to: Routes.admin_path(socket, :get_show, show))}
+    case Admin.save_show(socket.assigns.original_show, show) do
+      :ok -> {:noreply, redirect(socket, to: Routes.admin_path(socket, :get_show, show))}
+      {:error, error} -> {:noreply, put_flash(socket, :error, error)}
+    end
   end
 
   def handle_event("show_add_category", _params, socket) do

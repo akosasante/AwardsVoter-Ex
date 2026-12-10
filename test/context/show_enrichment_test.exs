@@ -105,6 +105,85 @@ defmodule AwardsVoter.Context.ShowEnrichmentTest do
     end
   end
 
+  defmodule GameAchievements do
+    def fetch(title) do
+      send(self(), {:game_fetch, title})
+
+      if title == "Unavailable" do
+        {:error, "IGDB unavailable"}
+      else
+        {:ok,
+         [
+           %{
+             name: title,
+             description: nil,
+             url: "https://www.igdb.com/games/game",
+             note: nil,
+             facts: []
+           }
+         ]}
+      end
+    end
+  end
+
+  defmodule MovieAchievements do
+    def fetch(title, :movie) do
+      send(self(), {:movie_fetch, title})
+
+      {:ok,
+       [
+         %{
+           name: title,
+           description: nil,
+           url: "https://www.themoviedb.org/movie/1",
+           note: nil,
+           facts: []
+         }
+       ]}
+    end
+  end
+
+  defmodule UnavailableMovie do
+    def fetch(title, :movie) do
+      send(self(), {:movie_failure, title})
+      {:error, "TMDB unavailable"}
+    end
+  end
+
+  defmodule BoxOffice do
+    def fetch(url) do
+      send(self(), {:box_office_fetch, url})
+
+      if url == "https://en.wikipedia.org/wiki/Unavailable" do
+        {:error, "Wikipedia unavailable"}
+      else
+        {:ok,
+         %{
+           name: url,
+           description: nil,
+           url: "https://en.wikipedia.org/w/index.php?oldid=1",
+           note: "Wikipedia fallback",
+           facts: []
+         }}
+      end
+    end
+  end
+
+  defmodule WikiAchievements do
+    def fetch(url) do
+      send(self(), {:wikidata_fetch, url})
+
+      {:ok,
+       %{
+         name: url,
+         description: nil,
+         url: "https://www.wikidata.org/wiki/Q1",
+         note: nil,
+         facts: []
+       }}
+    end
+  end
+
   defmodule FallbackFetcher do
     def fetch("grammys-2027") do
       first = for n <- 1..9, do: %{name: "\"Song #{n}\" – Artist", links: []}
@@ -186,9 +265,165 @@ defmodule AwardsVoter.Context.ShowEnrichmentTest do
       Application.delete_env(:awards_voter, :music_search)
       Application.delete_env(:awards_voter, :music_search_interval_ms)
       Application.delete_env(:awards_voter, :youtube_search)
+      Application.delete_env(:awards_voter, :igdb_achievements)
+      Application.delete_env(:awards_voter, :tmdb_achievements)
+      Application.delete_env(:awards_voter, :wikipedia_box_office)
+      Application.delete_env(:awards_voter, :wikidata_achievements)
     end)
 
     :ok
+  end
+
+  test "achievement lookups reuse successful results across categories and beyond the request cap" do
+    Application.put_env(:awards_voter, :igdb_achievements, GameAchievements)
+    nominees = for n <- 1..10, do: build(:contestant, name: "Game #{n}")
+    duplicate = build(:contestant, name: "Game 1")
+    skipped = build(:contestant, name: "Game 11")
+    first = %{build(:category) | contestants: nominees}
+    second = %{build(:category) | contestants: [duplicate, skipped]}
+    show = build(:show, categories: [first, second])
+
+    assert {:ok, preview} = ShowEnrichment.fetch(show, [], "igdb-games", :show)
+    assert preview.achievement_state == %{requests: 10, cache_hits: 1, saved_hits: 0}
+    [reused, limited] = Enum.at(preview.categories, 1).contestants
+    assert [%{name: "Game 1"}] = reused.achievement
+    assert limited.error =~ "10-nominee limit"
+    assert_received {:game_fetch, "Game 1"}
+    refute_received {:game_fetch, "Game 1"}
+
+    assert {:ok, next} = ShowEnrichment.fetch(show, [], "igdb-games", {:category, second.id})
+    assert next.achievement_state.requests == 1
+    assert next.achievement_state.cache_hits == 1
+    assert_received {:game_fetch, "Game 11"}
+
+    assert {:ok, refreshed} =
+             ShowEnrichment.fetch(
+               show,
+               [],
+               "igdb-games",
+               {:category, first.id},
+               fn _, _ -> :ok end,
+               refresh_achievements: true
+             )
+
+    assert refreshed.achievement_state.requests == 10
+    assert_received {:game_fetch, "Game 1"}
+  end
+
+  test "provider failures are not cached and movie fallbacks remain specific to each article" do
+    Application.put_env(:awards_voter, :igdb_achievements, GameAchievements)
+    unavailable = build(:contestant, name: "Unavailable")
+    category = %{build(:category) | contestants: [unavailable]}
+    show = build(:show, categories: [category])
+
+    for _ <- 1..2 do
+      assert {:ok, preview} = ShowEnrichment.fetch(show, [], "igdb-games", :show)
+      assert hd(hd(preview.categories).contestants).error == "IGDB unavailable"
+      assert_received {:game_fetch, "Unavailable"}
+    end
+
+    Application.put_env(:awards_voter, :tmdb_achievements, MovieAchievements)
+    Application.put_env(:awards_voter, :wikipedia_box_office, BoxOffice)
+    one = build(:contestant, name: "Film", wiki_url: "https://en.wikipedia.org/wiki/Unavailable")
+    two = build(:contestant, name: "Film", wiki_url: "https://en.wikipedia.org/wiki/Other")
+    category = %{category | contestants: [one, two]}
+    show = %{show | categories: [category]}
+
+    assert {:ok, preview} = ShowEnrichment.fetch(show, [], "tmdb-movie", :show)
+    [first, second] = hd(preview.categories).contestants
+    assert hd(first.achievement).note =~ "Wikipedia unavailable"
+    assert Enum.any?(second.achievement, &(&1.name == two.wiki_url))
+    assert_received {:movie_fetch, "Film"}
+    refute_received {:movie_fetch, "Film"}
+    first_url = one.wiki_url
+    second_url = two.wiki_url
+    assert_received {:box_office_fetch, ^first_url}
+    assert_received {:box_office_fetch, ^second_url}
+
+    assert {:ok, _} =
+             ShowEnrichment.fetch(show, [], "tmdb-movie", {:contestant, category.id, one.id})
+
+    refute_received {:movie_fetch, "Film"}
+    assert_received {:box_office_fetch, ^first_url}
+  end
+
+  test "saved facts and images from different sources or Wikipedia articles are not reused" do
+    Application.put_env(:awards_voter, :tmdb_achievements, MovieAchievements)
+    Application.put_env(:awards_voter, :wikipedia_box_office, BoxOffice)
+
+    image = %{
+      "provider" => "TMDB",
+      "source_id" => "TMDB:tv:1:poster",
+      "source_url" => "https://www.themoviedb.org/tv/1",
+      "image_url" => "https://image.tmdb.org/t/p/w500/poster.jpg",
+      "retrieved_at" => "2026-12-07T00:00:00Z"
+    }
+
+    fact = %{
+      "provider" => "Wikipedia",
+      "metric" => "Box office",
+      "value" => "$10",
+      "source_url" => "https://en.wikipedia.org/w/index.php?oldid=1",
+      "source_id" => "Wikipedia:box-office:1",
+      "retrieved_at" => "2026-12-07T00:00:00Z"
+    }
+
+    saved =
+      build(:contestant,
+        name: "Film",
+        wiki_url: "https://en.wikipedia.org/wiki/Old",
+        image_url: image["image_url"],
+        sourced_image: image,
+        sourced_achievements: [fact]
+      )
+
+    target = build(:contestant, name: "Film", wiki_url: "https://en.wikipedia.org/wiki/New")
+    first = %{build(:category) | contestants: [saved]}
+    second = %{build(:category) | contestants: [target]}
+    show = build(:show, categories: [first, second])
+
+    assert {:ok, preview} = ShowEnrichment.fetch(show, [], "tmdb-movie", {:category, second.id})
+    assert preview.achievement_state.saved_hits == 0
+    assert preview.achievement_state.requests == 1
+    assert_received {:movie_fetch, "Film"}
+    assert_received {:box_office_fetch, "https://en.wikipedia.org/wiki/New"}
+
+    refute Enum.any?(
+             hd(hd(preview.categories).contestants).achievement,
+             &String.contains?(&1.note || "", "Previously approved")
+           )
+  end
+
+  test "a successful Wikipedia fallback is reused while failed TMDB requests are retried" do
+    Application.put_env(:awards_voter, :tmdb_achievements, UnavailableMovie)
+    Application.put_env(:awards_voter, :wikipedia_box_office, BoxOffice)
+    nominee = build(:contestant, name: "Film", wiki_url: "https://en.wikipedia.org/wiki/Film")
+    category = %{build(:category) | contestants: [nominee]}
+    show = build(:show, categories: [category])
+
+    for _ <- 1..2 do
+      assert {:ok, preview} = ShowEnrichment.fetch(show, [], "tmdb-movie", :show)
+      assert hd(hd(hd(preview.categories).contestants).achievement).note =~ "TMDB unavailable"
+      assert_received {:movie_failure, "Film"}
+    end
+
+    assert_received {:box_office_fetch, "https://en.wikipedia.org/wiki/Film"}
+    refute_received {:box_office_fetch, "https://en.wikipedia.org/wiki/Film"}
+  end
+
+  test "Wikidata achievement cache is keyed by the saved article" do
+    Application.put_env(:awards_voter, :wikidata_achievements, WikiAchievements)
+    one = build(:contestant, name: "One", wiki_url: "https://en.wikipedia.org/wiki/One")
+    repeat = build(:contestant, name: "Other name", wiki_url: one.wiki_url)
+    two = build(:contestant, name: "One", wiki_url: "https://en.wikipedia.org/wiki/Two")
+    category = %{build(:category) | contestants: [one, repeat, two]}
+    show = build(:show, categories: [category])
+    assert {:ok, preview} = ShowEnrichment.fetch(show, [], "wikidata-awards", :show)
+    assert preview.achievement_state.requests == 2
+    assert preview.achievement_state.cache_hits == 1
+    assert_received {:wikidata_fetch, "https://en.wikipedia.org/wiki/One"}
+    refute_received {:wikidata_fetch, "https://en.wikipedia.org/wiki/One"}
+    assert_received {:wikidata_fetch, "https://en.wikipedia.org/wiki/Two"}
   end
 
   test "trailer searches are scoped, cached, capped and saved only when approved" do
@@ -224,7 +459,7 @@ defmodule AwardsVoter.Context.ShowEnrichmentTest do
     saved = ShowTable.get(show.id) |> Map.fetch!(:categories) |> hd()
     assert hd(saved.contestants).youtube_url == "https://www.youtube.com/watch?v=abcdefghijk"
     assert List.last(saved.contestants).youtube_url == nil
-    assert saved.winner == category.winner
+    assert saved.winner.id == category.winner.id
 
     assert {:ok, movie_preview} =
              ShowEnrichment.fetch(
@@ -491,6 +726,6 @@ defmodule AwardsVoter.Context.ShowEnrichmentTest do
     assert hd(saved_producer.contestants).music_label == "Example work: Homewrecker — Sombr"
     assert hd(saved_producer.contestants).embed_url =~ "/album/homewrecker/"
     assert hd(saved_producer.contestants).spotify_url == producer.spotify_url
-    assert saved_producer.winner == producer
+    assert saved_producer.winner.id == producer.id
   end
 end

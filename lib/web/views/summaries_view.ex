@@ -13,6 +13,7 @@ defmodule AwardsVoter.Web.SummariesView do
   def percent_correct_by_voted(ballot, show) do
     num_voted = num_voted(ballot)
     num_correct = num_correct(ballot, show)
+
     if num_voted == 0 or num_correct == 0 do
       "0.00" |> String.to_float()
     else
@@ -27,7 +28,7 @@ defmodule AwardsVoter.Web.SummariesView do
     if num_winners == 0 or num_correct == 0 do
       "0.00" |> String.to_float()
     else
-      Kernel./(num_correct, num_winners) |> Kernel.*(100)  |> Float.round(1)
+      Kernel./(num_correct, num_winners) |> Kernel.*(100) |> Float.round(1)
     end
   end
 
@@ -45,33 +46,43 @@ defmodule AwardsVoter.Web.SummariesView do
 
   def num_correct_voted_for_category(category, ballots) do
     Enum.count(ballots, fn %Ballot{votes: votes} ->
-      case Enum.find(votes, fn vote -> vote.category.name == category.name end) do
-        %Vote{contestant: contestant} -> contestant.name == category.winner.name
+      case Enum.find(votes, fn vote -> vote.category.id == category.id end) do
+        %Vote{contestant: contestant} -> contestant.id == category.winner.id
         _ -> false
       end
     end)
   end
 
   def percent_correct_voted_for_category(_show, category, ballots) do
-    num_ballots_with_vote_for_category = Enum.count(ballots, fn %Ballot{votes: votes} -> Enum.find(votes, fn vote -> vote.category.name == category.name end) end)
+    num_ballots_with_vote_for_category =
+      Enum.count(ballots, fn %Ballot{votes: votes} ->
+        Enum.find(votes, fn vote -> vote.category.id == category.id end)
+      end)
+
     num_ballots_with_correct_votes = num_correct_voted_for_category(category, ballots)
 
     if num_ballots_with_vote_for_category == 0 or num_ballots_with_correct_votes == 0 do
       "0.00" |> String.to_float()
     else
-      Kernel./(num_ballots_with_correct_votes, num_ballots_with_vote_for_category) |> Kernel.*(100)  |> Float.round(1)
+      Kernel./(num_ballots_with_correct_votes, num_ballots_with_vote_for_category)
+      |> Kernel.*(100)
+      |> Float.round(1)
     end
   end
 
-  def most_common_vote(%Category{name: category_name}, ballots) do
-    Enum.frequencies_by(ballots, &vote_for_category(&1, category_name))
-    |> Map.drop([:not_vote])
-    |> Enum.max_by(fn {_, num_votes} -> num_votes end, &>=/2, fn -> {nil, nil} end)
+  def most_common_vote(%Category{id: category_id} = category, ballots) do
+    {nomination_id, count} =
+      Enum.frequencies_by(ballots, &vote_for_category(&1, category_id))
+      |> Map.drop([:not_vote])
+      |> Enum.max_by(fn {_, num_votes} -> num_votes end, &>=/2, fn -> {nil, nil} end)
+
+    nominee = Enum.find(category.contestants, &(&1.id == nomination_id))
+    {if(nominee, do: nominee.name), count}
   end
 
-  defp vote_for_category(%Ballot{votes: votes}, category_name) do
-    case Enum.find(votes, fn vote -> vote.category.name == category_name end) do
-      %Vote{contestant: contestant} -> contestant.name
+  defp vote_for_category(%Ballot{votes: votes}, category_id) do
+    case Enum.find(votes, fn vote -> vote.category.id == category_id end) do
+      %Vote{contestant: contestant} -> contestant.id
       _ -> :not_vote
     end
   end
@@ -79,10 +90,13 @@ defmodule AwardsVoter.Web.SummariesView do
   def num_correct(ballot, %Show{categories: categories}) do
     Enum.count(ballot.votes, fn
       %Vote{category: category, contestant: contestant} ->
-        cat = Enum.find(categories, fn show_category -> show_category.name == category.name end)
-        contestant.name == Map.get(cat.winner || %{}, :name)
-      _ -> false
+        cat = Enum.find(categories, fn show_category -> show_category.id == category.id end)
+
+        not is_nil(cat) and not is_nil(contestant) and
+          contestant.id == Map.get(cat.winner || %{}, :id)
+
+      _ ->
+        false
     end)
   end
-
 end

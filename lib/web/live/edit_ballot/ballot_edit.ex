@@ -44,7 +44,7 @@ defmodule AwardsVoter.Web.BallotEdit do
         %{assigns: %{show: show}} = socket
       ) do
     current_category =
-      Admin.get_category_by_name(show, current_category_name) || List.first(show.categories)
+      Admin.get_category_by_id(show, current_category_name) || List.first(show.categories)
 
     socket = assign(socket, :current_category, current_category)
     {:noreply, socket}
@@ -59,8 +59,8 @@ defmodule AwardsVoter.Web.BallotEdit do
         %{"vote" => voted_contestant},
         %{assigns: %{current_category: category, vote_map: vote_map}} = socket
       ) do
-    if category && Admin.get_contestant_by_name(category, voted_contestant) do
-      {:noreply, assign(socket, :vote_map, Map.put(vote_map, category.name, voted_contestant))}
+    if category && Admin.get_contestant_by_id(category, voted_contestant) do
+      {:noreply, assign(socket, :vote_map, Map.put(vote_map, category.id, voted_contestant))}
     else
       {:noreply, put_flash(socket, :error, "Nominee not found.")}
     end
@@ -72,11 +72,11 @@ defmodule AwardsVoter.Web.BallotEdit do
         %{assigns: %{show: show}} = socket
       ) do
     index =
-      Enum.find_index(show.categories, fn category -> category.name == current_category_name end)
+      Enum.find_index(show.categories, fn category -> category.id == current_category_name end)
 
     if index do
       next_category = Enum.at(show.categories, rem(index + 1, length(show.categories)))
-      {:noreply, push_patch(socket, to: category_path(socket, next_category.name))}
+      {:noreply, push_patch(socket, to: category_path(socket, next_category.id))}
     else
       {:noreply, put_flash(socket, :error, "Category not found.")}
     end
@@ -88,11 +88,11 @@ defmodule AwardsVoter.Web.BallotEdit do
         %{assigns: %{show: show}} = socket
       ) do
     index =
-      Enum.find_index(show.categories, fn category -> category.name == current_category_name end)
+      Enum.find_index(show.categories, fn category -> category.id == current_category_name end)
 
     if index do
       next_category = Enum.at(show.categories, rem(index, length(show.categories)) - 1)
-      {:noreply, push_patch(socket, to: category_path(socket, next_category.name))}
+      {:noreply, push_patch(socket, to: category_path(socket, next_category.id))}
     else
       {:noreply, put_flash(socket, :error, "Category not found.")}
     end
@@ -103,7 +103,7 @@ defmodule AwardsVoter.Web.BallotEdit do
         %{"category" => category_name_to_reset},
         %{assigns: %{vote_map: vote_map, show: show}} = socket
       ) do
-    if Admin.get_category_by_name(show, category_name_to_reset) do
+    if Admin.get_category_by_id(show, category_name_to_reset) do
       {:noreply, assign(socket, :vote_map, Map.delete(vote_map, category_name_to_reset))}
     else
       {:noreply, put_flash(socket, :error, "Category not found.")}
@@ -250,21 +250,17 @@ defmodule AwardsVoter.Web.BallotEdit do
 
   defp generate_vote_map(votes) do
     Enum.reduce(votes, %{}, fn vote, vote_map ->
-      Map.put(vote_map, vote.category.name, vote.contestant.name)
+      Map.put(vote_map, vote.category.id, vote.contestant.id)
     end)
   end
 
   defp vote_map_into_votes(vote_map, show) do
     Enum.reduce_while(vote_map, {:ok, []}, fn {category_name, contestant_name}, {:ok, votes} ->
       with %AwardsVoter.Context.Models.Category{} = category <-
-             Admin.get_category_by_name(show, category_name),
+             Admin.get_category_by_id(show, category_name),
            %AwardsVoter.Context.Models.Contestant{} = contestant <-
-             Admin.get_contestant_by_name(category, contestant_name) do
-        vote =
-          Ballots.create_vote(%{
-            category: Admin.category_to_map(category),
-            contestant: Admin.contestant_to_map(contestant)
-          })
+             Admin.get_contestant_by_id(category, contestant_name) do
+        vote = Ballots.create_vote(category, contestant)
 
         {:cont, {:ok, [vote | votes]}}
       else

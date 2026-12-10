@@ -24,7 +24,19 @@ defmodule AwardsVoter.Context.Application do
         []
       end
 
-    children = [AwardsVoter.Repo, AwardsVoter.Context.MusicSearchCache] ++ migrator ++ web_children
+    enrichment_children =
+      if Application.get_env(:awards_voter, :start_enrichment_worker, true) do
+        [
+          {Task.Supervisor, name: AwardsVoter.EnrichmentTaskSupervisor},
+          AwardsVoter.Context.EnrichmentWorker
+        ]
+      else
+        []
+      end
+
+    children =
+      [AwardsVoter.Repo, AwardsVoter.Context.MusicSearchCache] ++
+        migrator ++ web_children ++ enrichment_children
 
     # See https://hexdocs.pm/elixir/Supervisor.html
     # for other strategies and supported options

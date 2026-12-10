@@ -31,6 +31,24 @@ defmodule AwardsVoter.Web.BallotPreviewTest do
     %{conn: conn, admin: admin, show: show, category: category, other: other}
   end
 
+  test "real ballot submission persists the selected category and nomination IDs", %{
+    conn: conn,
+    show: show,
+    category: category
+  } do
+    :ok = ShowTable.save([{show.id, %{show | published?: true, voting_enabled?: true}}])
+    ballot = build(:ballot, show_id: show.id, votes: [])
+    :ok = BallotTable.save([{ballot.id, ballot}])
+    {:ok, view, _} = live(conn, "/ballots/#{ballot.id}/edit")
+    nominee = hd(category.contestants)
+    render_click(view, "update_vote", %{"vote" => nominee.id})
+    render_click(view, "submit_ballot", %{})
+    assert_redirect(view, "/ballots/#{ballot.id}")
+    assert [vote] = BallotTable.get_by_id(ballot.id).votes
+    assert vote.category.id == category.id
+    assert vote.contestant.id == nominee.id
+  end
+
   test "admin preview uses real ballot UI but never saves votes", %{
     conn: conn,
     admin: admin,
@@ -52,9 +70,9 @@ defmodule AwardsVoter.Web.BallotPreviewTest do
     view |> element("button", "View Wikipedia for #{nominee.name}") |> render_click()
     assert has_element?(view, "iframe[title='Wikipedia article'][src='#{nominee.wiki_url}']")
     render_click(view, "close_modal", %{})
-    render_click(view, "update_vote", %{"vote" => nominee.name})
-    render_click(view, "next_category", %{"category" => category.name})
-    assert_patch(view, "/admin/shows/#{show.id}/preview?current_category=Second")
+    render_click(view, "update_vote", %{"vote" => nominee.id})
+    render_click(view, "next_category", %{"category" => category.id})
+    assert_patch(view, "/admin/shows/#{show.id}/preview?current_category=#{other.id}")
     assert render(view) =~ other.name
     render_click(view, "submit_ballot", %{})
     assert render(view) =~ "Preview ballot summary"
@@ -63,9 +81,9 @@ defmodule AwardsVoter.Web.BallotPreviewTest do
     assert Ballots.fetch_ballots_for_show(show.id) == []
     assert ShowTable.get(show.id) == show
     render_click(view, "resume_preview", %{})
-    render_click(view, "prev_category", %{"category" => other.name})
+    render_click(view, "prev_category", %{"category" => other.id})
     assert render(view) =~ nominee.name
-    render_click(view, "reset_vote", %{"category" => category.name})
+    render_click(view, "reset_vote", %{"category" => category.id})
     render_click(view, "submit_ballot", %{})
     assert render(view) =~ "Not selected"
     assert Ballots.fetch_ballots_for_show(show.id) == []

@@ -162,8 +162,8 @@ defmodule AwardsVoter.Context.WikidataAchievements do
             {:error, "Wikidata returned invalid JSON."}
         end
 
-      {:ok, status, _, _} ->
-        {:error, "Wikidata returned HTTP #{status}."}
+      {:ok, status, headers, _} ->
+        AwardsVoter.Context.ProviderRetry.error("Wikidata returned HTTP #{status}.", headers)
 
       {:error, reason} ->
         {:error, "Wikidata request failed: #{inspect(reason)}"}

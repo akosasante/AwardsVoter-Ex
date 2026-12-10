@@ -28,7 +28,9 @@ defmodule AwardsVoter.Web.Router do
     get "/shows", AdminController, :list_shows
     live "/shows/import", AdminNominationImport
     get "/shows/:id", AdminController, :get_show
+    live "/shows/:id/details/automatic", AdminEnrichmentJobs
     live "/shows/:id/details", AdminShowEnrichment
+    live "/shows/:id/entities", AdminEntities
     live "/shows/:id/edit", AdminShowEdit
     live "/shows/:id/preview", BallotPreview
     delete "/shows/:id", AdminController, :delete_show

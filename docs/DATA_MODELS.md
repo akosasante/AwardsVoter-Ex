@@ -2,23 +2,54 @@
 
 ## Storage Overview
 
-The application uses Ecto embedded schemas for model structure and validation.
-An Ecto repository persists data to PostgreSQL:
+PostgreSQL stores the relational domain. Ecto embedded models remain as
+form/presentation projections to preserve existing templates; they are not
+stored as whole writable show/ballot JSON documents.
 
 | Domain object | Persistence module | PostgreSQL table |
 | --- | --- | --- |
 | `Show` | `AwardsVoter.Context.Tables.ShowTable` | `shows` |
 | `Ballot` | `AwardsVoter.Context.Tables.BallotTable` | `ballots` |
+| Category | `Records.CategoryRecord` | `categories` |
+| Nomination | `Records.Nomination` | `nominations` |
+| Shared identity | `Records.Entity` | `entities` |
+| Approved details | `Records.EntityRevision` | `entity_revisions` |
+| Provider subject ID | `Records.EntityIdentifier` | `entity_identifiers` |
+| Vote | `Records.VoteRecord` | `votes` |
+| Enrichment job | `AwardsVoter.Context.Tables.EnrichmentJob` | `enrichment_jobs` |
+| Enrichment work item | `AwardsVoter.Context.Tables.EnrichmentItem` | `enrichment_items` |
 
-Shows and ballots receive UUIDs in the application context. Each row stores a
-JSON representation of its embedded model; ballot voter and show IDs are also
-stored in indexed columns.
+`Records` abbreviates `AwardsVoter.Context.Records`. Domain rows use UUID
+primary keys and ownership foreign keys. Categories/nominations have explicit
+positions; shows/categories/nominations use `archived_at` for soft deletion.
 
-`Category`, `Contestant`, and `Vote` are embedded objects. They are not stored
-in independent database tables. Consequently, relationships are represented by embedded copies
-rather than database foreign keys.
+JSON remains for sourced facts/provenance, flexible nomination associations,
+field overrides, and versioned background workflow payloads.
 
-## Object Relationship Model
+## Relational Identity and Versioning
+
+- `entities`: canonical `name`, `kind`, and `current_revision_id` for new shows.
+- `entity_revisions`: entity ID, version, approved detail URLs/text,
+  achievements JSON, sourced image/provenance and approval date. Insert-only
+  application APIs and a database trigger enforce immutability.
+- `entity_identifiers`: unique provider/namespace/external ID. IGDB game IDs,
+  TMDB movie/TV IDs and Wikidata subject IDs are distinct from award IDs.
+- `nominations`: category/entity/pinned-revision IDs, ceremony display name,
+  position, associations JSON and overrides JSON.
+
+Approve once per entity for a show; all active linked nominations move to the
+same revision transactionally. A new appearance in that show uses its existing
+pin, not a newer global default. Other shows retain their images/facts until
+explicitly updated. Name-only matches require confirmation.
+
+An absent override key inherits; `null` suppresses a value. Associations
+require a role, entity ID and an owned revision ID, plus optional JSON context.
+A person's related work does not supply their primary identity or facts.
+
+The object diagram below describes the **presentation projection**, not
+database storage.
+
+## Presentation Object Model
 
 ```mermaid
 classDiagram
@@ -69,21 +100,16 @@ classDiagram
     Category "1" *-- "0..*" Contestant : nominees
     Category "0..1" --> "1" Contestant : winner
     Ballot "1" *-- "0..*" Vote : embeds
-    Vote --> Category : selected category copy
-    Vote --> Contestant : selected contestant copy
+    Vote --> Category : loaded category reference
+    Vote --> Contestant : loaded nomination reference
     Ballot ..> Show : show_id
 ```
 
-The `Show` and `Ballot` relationships to `Show` are logical:
-
-- `Show` contains categories directly.
-- `Ballot.show_id` identifies the show whose categories the ballot applies to.
-- Each `Vote.category` and `Vote.contestant` stores embedded model copies.
-
-Because votes can retain copies of show data, a vote remains user-visible even
-as the corresponding show is loaded, edited, or compared. The data model does
-not enforce cross-table referential integrity; application code is responsible
-for matching IDs and names.
+`Catalog` batch-loads ordered categories/nominations and pinned revisions into
+these structs. Ballot projections resolve stored foreign keys against current
+show records, including archived entries when needed. Winner/category,
+revision/entity and vote/ballot/show/nomination ownership are enforced by
+composite foreign keys.
 
 ## Show
 
@@ -97,6 +123,8 @@ airs, and whether voting is enabled.
 | --- | --- | --- | --- |
 | `id` | UUID string | Generated on creation | Stable identifier used in routes, ballot `show_id`, database keys, and PubSub topics |
 | `name` | string | Yes | Name shown on the home page and show/admin screens |
+| `family` | string | No | Award ceremony family used for compatible nomination sources and descriptions |
+| `subject_tags` | string list | No; defaults to `[]` | Show subject hints: TV, Film, Video Games, Books, and Music |
 | `description` | string | No | Administrative or public description of the show |
 | `air_datetime` | ISO-8601-style string | No | Show start time used to determine the voting deadline |
 | `published?` | boolean | No; defaults to `false` | Controls public visibility, independently of voting |
@@ -109,8 +137,8 @@ generates an ID if none exists and saves the show through `ShowTable`.
 The air-time check gives users a ten-minute voting buffer after `air_datetime`.
 An empty or `nil` air date is treated as permitting voting.
 
-**PostgreSQL storage:** One complete show, including all embedded categories and
-contestants, is stored under its UUID in `ShowTable`.
+**PostgreSQL storage:** `shows` stores ceremony fields; related `categories`
+and `nominations` store ordered appearances and pinned revisions.
 
 **Main operations:**
 
@@ -136,19 +164,14 @@ entered, the actual winner.
 | `contestants` | embedded contestant list | No | Nominees that a user can select |
 | `winner` | embedded contestant | No | Official winner selected by an administrator |
 
-Categories are embedded in `Show.categories`; they are not separate database rows.
-Administrators may add, remove, or update categories. The category name is used
-as a lookup key by application code, but it is not globally unique unless
-unique within a show.
-
-The winner is a copy of a contestant embedded in `Category.winner`. This is
-separate from `Category.contestants`, although application updates are expected
-to select a contestant from that list.
+`categories` stores independent rows owned by a show. The presentation model's
+`winner` is resolved from `winner_nomination_id`, which must belong to that
+category. Names are labels, not vote or winner identity keys.
 
 **Scoring meaning:** A user's vote is correct when:
 
 ```text
-vote.category.winner.name == vote.contestant.name
+vote.category.winner.id == vote.contestant.id
 ```
 
 ## Contestant
@@ -171,13 +194,10 @@ may be people, songs, albums, films, artists, or other award-specific entries.
 | `sourced_achievements` | list of maps | No | Individually approved facts, including provider, metric, value, source URL, source ID and retrieval time |
 | `sourced_image` | map | No | Optional approved IGDB cover or TMDB poster provenance: provider, source identity, provider page URL, image URL, attribution and retrieval time |
 
-Contestants are embedded in a category's `contestants` list. The same semantic
-contestant can appear in more than one category within a show, with a separate
-embedded object for each appearance.
-
-Contestants are also embedded in votes and category winners. Application logic
-currently determines identity primarily by the contestant `name`, not a separate
-UUID or a cross-record foreign key.
+Each projected contestant represents one nomination UUID. Repeated appearances
+have distinct nomination IDs but can share one entity and pinned revision.
+Effective values come from the revision plus nomination-specific overrides.
+Votes and winners identify the appearance, not its name or shared entity.
 
 ## Ballot
 
@@ -210,8 +230,9 @@ When a voter returns, the existing ballot is reopened and renamed if a new
 display name is supplied. Editing replaces the ballot's `votes` list and saves
 the complete ballot.
 
-**PostgreSQL storage:** One complete ballot, including embedded vote records, is
-stored under `ballot.id` in `BallotTable`.
+**PostgreSQL storage:** `ballots` stores the ballot fields and `votes` stores
+category/nomination references, unique by ballot/category. Saving replaces the
+ballot's vote rows transactionally.
 
 **Main operations:**
 
@@ -240,18 +261,11 @@ embedded structure but is not explicitly required by `validate_required/2`.
 The editing UI filters out selections with a `nil` contestant before saving,
 so normally a saved vote contains one category and one contestant.
 
-When a vote is created, application code looks up the category and contestant
-from the current show and converts them to maps before passing them to
-`Ballots.create_vote/1`. The resulting `Vote` contains embedded copies rather
-than references to independent records.
-
-These copies may become stale when an administrator edits show details or sets
-a winner later. Scoreboard and summary code generally resolves the winner from
-the current `Show` and matches it against the vote's contestant name, rather
-than relying only on the winner copy stored inside the vote.
-
-**PostgreSQL storage:** A vote is not stored independently. It is nested in the
-`Ballot.votes` collection and persisted together with the ballot.
+The editing UI uses category/nomination IDs. The presentation `Vote` contains
+resolved structs; `votes` stores their foreign keys, not copied details.
+Renaming a category/nominee cannot redirect or invalidate an existing vote.
+Ownership constraints prevent selecting another show's category or another
+category's nominee.
 
 **Scoring method:**
 
@@ -259,30 +273,29 @@ than relying only on the winner copy stored inside the vote.
 Vote.winning_vote?(vote)
 ```
 
-This compares the embedded contestant name with `category.winner.name`.
+This compares the selected nomination ID with `category.winner.id`.
 `Ballots.count_correct_votes/1` counts all winning votes in a ballot.
 Summary views use the same contestant/winner comparison to rank and display
 ballots.
 
 ## Persistence Indexing and Queries
 
-PostgreSQL uses primary keys for show and ballot IDs, and indexes ballot
-`voter` and `show_id`. The complete nested data is stored as JSON. Development,
+PostgreSQL indexes ballot voter/show lookups, ordered category/nomination
+loading, entity membership, provider IDs and background work status. Show and
+ballot projections use batched queries rather than per-nominee loads. Development,
 test, and production use separate databases; see
 [configuration](DEPENDENCIES_AND_CONFIG.md#configuration-layout).
 
 ## Data Lifecycle Example
 
 1. An administrator imports or creates a `Show`.
-2. The show contains embedded `Category` records.
-3. Each category contains embedded `Contestant` records.
-4. `ShowTable` stores the complete show under `show.id`.
+2. Ordered category rows belong to the show.
+3. Nomination rows reference their reusable entity and pinned revision.
+4. `Catalog` projects these records into existing `Show`/`Category`/`Contestant` models.
 5. A Firebase-authenticated browser user creates or reopens a `Ballot`.
 6. `Ballot.voter` stores the Firebase UID and `Ballot.show_id` identifies the
    show.
-7. Editing the ballot creates embedded `Vote` records for selected categories
-   and contestants.
-8. `BallotTable` stores the complete ballot under `ballot.id`.
-9. An administrator sets `Category.winner`.
-10. Scoring compares embedded vote contestants with winners from the show and
-    embedded winner copies.
+7. Editing the ballot selects category and nomination UUIDs.
+8. `BallotTable` saves the ballot and relational vote rows transactionally.
+9. An administrator sets the category's winner nomination FK.
+10. Scoring compares vote/winner nomination IDs; archived references remain stored.

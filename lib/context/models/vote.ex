@@ -62,6 +62,6 @@ defmodule AwardsVoter.Context.Models.Vote do
   end
 
   def winning_vote?(%Vote{category: category, contestant: contestant}) do
-    !is_nil(category.winner) and category.winner.name == contestant.name
+    !is_nil(category.winner) and !is_nil(contestant) and category.winner.id == contestant.id
   end
 end

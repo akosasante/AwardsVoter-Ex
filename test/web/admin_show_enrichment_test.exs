@@ -128,10 +128,14 @@ defmodule AwardsVoter.Web.AdminShowEnrichmentTest do
         air_datetime: nil
       )
 
+    previous_nominee = %{nominee | id: Ecto.UUID.generate()}
+
     previous_category = %{
       category
       | id: Ecto.UUID.generate(),
-        description: "An earlier description."
+        description: "An earlier description.",
+        contestants: [previous_nominee],
+        winner: previous_nominee
     }
 
     previous = build(:show, family: "Grammy", categories: [previous_category])
@@ -171,7 +175,32 @@ defmodule AwardsVoter.Web.AdminShowEnrichmentTest do
     assert_redirect(view, "/admin/shows/#{show.id}")
     saved = ShowTable.get(show.id) |> Map.fetch!(:categories) |> hd()
     assert hd(saved.contestants).youtube_url == "https://www.youtube.com/watch?v=abcdefghijk"
-    assert saved.winner == hd(show.categories).winner
+    assert saved.winner.id == hd(show.categories).winner.id
+  end
+
+  test "fetch options follow the selected source without losing the scope", %{
+    conn: conn,
+    show: show,
+    category: category
+  } do
+    {:ok, view, _} = live(conn, "/admin/shows/#{show.id}/details")
+    refute has_element?(view, "input[name='search_saved_trailers']")
+    refute has_element?(view, "input[name='refresh_achievements']")
+
+    view
+    |> form("#details-fetch", %{source: "game-trailers", scope: "category:#{category.id}"})
+    |> render_change()
+
+    assert has_element?(view, "input[name='search_saved_trailers']")
+    refute has_element?(view, "input[name='refresh_achievements']")
+    assert has_element?(view, "option[value='category:#{category.id}'][selected]")
+
+    view
+    |> form("#details-fetch", %{source: "igdb-games", scope: "category:#{category.id}"})
+    |> render_change()
+
+    assert has_element?(view, "input[name='refresh_achievements']")
+    refute has_element?(view, "input[name='search_saved_trailers']")
   end
 
   test "reviews a video saved for the same nominee in another category", %{
@@ -349,7 +378,7 @@ defmodule AwardsVoter.Web.AdminShowEnrichmentTest do
     assert saved_nominee.spotify_url == nominee.spotify_url
     assert hd(saved.categories).description == nil
     assert saved_nominee.name == nominee.name
-    assert hd(saved.categories).winner == nominee
+    assert hd(saved.categories).winner.id == nominee.id
   end
 
   test "preserves existing values by default and saves an edited description", %{
@@ -392,7 +421,7 @@ defmodule AwardsVoter.Web.AdminShowEnrichmentTest do
     saved = ShowTable.get(show.id) |> Map.fetch!(:categories) |> hd()
     assert saved.description == "Edited description"
     assert hd(saved.contestants).wiki_url == existing_nominee.wiki_url
-    assert saved.winner == nominee
+    assert saved.winner.id == nominee.id
   end
 
   test "rejects stale previews and invalid choices without changing the show", %{

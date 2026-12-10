@@ -274,6 +274,91 @@ defmodule AwardsVoter.Web.AchievementReviewTest do
     assert has_element?(preview, "a[href='https://www.themoviedb.org/movie/2']")
   end
 
+  test "previously approved game artwork and facts can be reused independently", %{
+    conn: conn,
+    show: show,
+    nominee: nominee,
+    category: category
+  } do
+    Application.put_env(:awards_voter, :igdb_achievements, GameProvider)
+    on_exit(fn -> Application.delete_env(:awards_voter, :igdb_achievements) end)
+    :sys.replace_state(AwardsVoter.Context.MusicSearchCache, &%{&1 | entries: %{}})
+
+    image = %{
+      "provider" => "IGDB",
+      "source_url" => "https://www.igdb.com/games/example-game",
+      "source_id" => "IGDB:game:7:cover",
+      "retrieved_at" => "2026-12-07T00:00:00Z",
+      "image_url" => "https://images.igdb.com/igdb/image/upload/t_cover_big/co123.jpg",
+      "attribution" => "IGDB game cover"
+    }
+
+    {:ok, game} = GameProvider.fetch(nominee.name)
+
+    saved = %{
+      nominee
+      | id: Ecto.UUID.generate(),
+        image_url: image["image_url"],
+        sourced_image: image,
+        sourced_achievements: hd(game).facts
+    }
+
+    other = %{build(:category) | name: "Other award", contestants: [saved]}
+    show = %{show | categories: [category, other]}
+    :ok = ShowTable.save([{show.id, show}])
+
+    {:ok, view, _} = live(conn, "/admin/shows/#{show.id}/details")
+
+    view
+    |> form("#details-fetch", %{source: "igdb-games", scope: "category:#{category.id}"})
+    |> render_change()
+
+    assert has_element?(view, "input[name='refresh_achievements']")
+    refute has_element?(view, "input[name='search_saved_trailers']")
+
+    view
+    |> form("#details-fetch", %{source: "igdb-games", scope: "category:#{category.id}"})
+    |> render_submit()
+
+    html = render_async(view)
+    assert html =~ "Previously approved in Other award"
+    assert html =~ "0 new lookups"
+
+    assert has_element?(
+             view,
+             "input[name='selection[contestant:#{nominee.id}:image]'][value='']:checked"
+           )
+
+    assert has_element?(
+             view,
+             "input[name='selection[contestant:#{nominee.id}:achievement:0]']:not(:checked)"
+           )
+
+    assert ShowTable.get(show.id) == show
+
+    assert render_submit(view, "save", %{
+             "selection" => %{"contestant:#{nominee.id}:image" => "999"}
+           }) =~ "Invalid selection"
+
+    assert ShowTable.get(show.id) == show
+
+    view
+    |> form("#details-review", %{
+      "selection" => %{
+        "contestant:#{nominee.id}:image" => "0",
+        "contestant:#{nominee.id}:achievement:0" => "1"
+      }
+    })
+    |> render_submit()
+
+    assert_redirect(view, "/admin/shows/#{show.id}")
+    updated = ShowTable.get(show.id) |> hd_nominee()
+    assert updated.image_url == image["image_url"]
+    assert updated.sourced_image == image
+    assert updated.sourced_achievements == hd(game).facts
+    assert updated.billboard_stats == nominee.billboard_stats
+  end
+
   test "missing TMDB revenue offers an independently approved Wikipedia fallback", %{
     conn: conn,
     show: show,

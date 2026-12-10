@@ -8,16 +8,14 @@ defmodule AwardsVoter.Context.Ballots do
   alias AwardsVoter.Context.Tables.BallotTable
   alias AwardsVoter.Context.Tables.ShowTable
   alias AwardsVoter.Context.Models.Show
+  alias AwardsVoter.Context.Models.{Category, Contestant}
   alias AwardsVoter.Repo
-  import Ecto.Query
 
   defdelegate vote_changeset(vote), to: Vote, as: :to_changeset
   defdelegate ballot_changeset(ballot), to: Ballot, as: :to_changeset
 
-  def create_vote(vote_attrs) do
-    {:ok, vote} = Vote.create(vote_attrs)
-    vote
-  end
+  def create_vote(%Category{} = category, %Contestant{} = contestant),
+    do: %Vote{id: Ecto.UUID.generate(), category: category, contestant: contestant}
 
   def new_ballot(), do: Ballot.to_changeset()
 
@@ -39,8 +37,8 @@ defmodule AwardsVoter.Context.Ballots do
 
   def with_open_show(show_id, callback) do
     Repo.transaction(fn ->
-      case Repo.one(from show in ShowTable, where: show.id == ^show_id, lock: "FOR UPDATE") do
-        %ShowTable{data: %Show{published?: true, voting_enabled?: true} = show} ->
+      case ShowTable.lock(show_id) do
+        %Show{published?: true, voting_enabled?: true} = show ->
           callback.(show)
 
         _ ->

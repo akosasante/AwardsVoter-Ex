@@ -3,6 +3,15 @@ defmodule AwardsVoter.Context.WikidataAchievementsTest do
 
   alias AwardsVoter.Context.WikidataAchievements
 
+  test "preserves retry deadlines from Wikidata" do
+    request = fn _, _, _, _, _ -> {:ok, 503, [{"Retry-After", "42"}], ""} end
+
+    assert {:error, %{message: message, retry_after: 42}} =
+             WikidataAchievements.fetch("https://en.wikipedia.org/wiki/Film", request)
+
+    assert message =~ "503"
+  end
+
   defp statement(id, rank \\ "normal") do
     %{"rank" => rank, "mainsnak" => %{"datavalue" => %{"value" => %{"id" => id}}}}
   end
@@ -47,6 +56,7 @@ defmodule AwardsVoter.Context.WikidataAchievementsTest do
 
     assert result.name == "Example film"
     assert result.url == "https://www.wikidata.org/wiki/Q1"
+
     assert Enum.map(result.facts, &{&1["metric"], &1["value"]}) == [
              {"Award received", "Best Film"},
              {"Nominated for", "Best Director"}
@@ -56,14 +66,21 @@ defmodule AwardsVoter.Context.WikidataAchievementsTest do
   test "rejects unsafe article URLs without making a request" do
     request = fn _, _, _, _, _ -> flunk("unexpected request") end
 
-    for url <- [nil, "http://en.wikipedia.org/wiki/Film", "https://en.wikipedia.org.evil.test/wiki/Film"] do
+    for url <- [
+          nil,
+          "http://en.wikipedia.org/wiki/Film",
+          "https://en.wikipedia.org.evil.test/wiki/Film"
+        ] do
       assert {:error, _} = WikidataAchievements.fetch(url, request)
     end
   end
 
   test "surfaces API errors" do
     request = fn _, _, _, _, _ -> {:ok, 200, [], ~s({"error":{"code":"maxlag"}})} end
-    assert {:error, message} = WikidataAchievements.fetch("https://en.wikipedia.org/wiki/Film", request)
+
+    assert {:error, message} =
+             WikidataAchievements.fetch("https://en.wikipedia.org/wiki/Film", request)
+
     assert message =~ "maxlag"
   end
 end

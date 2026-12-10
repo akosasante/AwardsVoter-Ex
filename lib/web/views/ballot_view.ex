@@ -11,7 +11,14 @@ defmodule AwardsVoter.Web.BallotView do
   @buffer_airdate_duration 60 * 10
 
   def matching_contestant?(vote_map, category, contestant) do
-    Map.get(vote_map, category.name) == contestant.name
+    Map.get(vote_map, category.id) == contestant.id
+  end
+
+  def selected_nominee_name(category, vote_map) do
+    case Enum.find(category.contestants, &(&1.id == Map.get(vote_map, category.id))) do
+      nil -> "Not selected"
+      nominee -> nominee.name
+    end
   end
 
   def music_link(contestant) do
@@ -43,21 +50,21 @@ defmodule AwardsVoter.Web.BallotView do
         do: "/admin/shows/#{show.id}/preview",
         else: Routes.live_path(socket, AwardsVoter.Web.BallotEdit, ballot.id)
 
-    base <> "?" <> URI.encode_query(%{current_category: category.name})
+    base <> "?" <> URI.encode_query(%{current_category: category.id})
   end
 
   def get_voted_for_contestant(ballot, category) do
-    case Enum.find(ballot.votes, fn vote -> vote.category.name == category.name end) do
+    case Enum.find(ballot.votes, fn vote -> vote.category.id == category.id end) do
       nil -> %{}
       vote_for_category -> Map.get(vote_for_category, :contestant, nil)
     end
   end
 
   def has_vote?(category, vote_map, ballot) do
-    in_vote_map = category.name in Map.keys(vote_map)
+    in_vote_map = category.id in Map.keys(vote_map)
 
     in_ballot =
-      category.name in Enum.map(ballot.votes, fn %Vote{category: category} -> category.name end)
+      category.id in Enum.map(ballot.votes, fn %Vote{category: category} -> category.id end)
 
     in_vote_map or in_ballot
   end
@@ -122,7 +129,7 @@ defmodule AwardsVoter.Web.BallotView do
       is_nil(category.winner) ->
         "bg-white"
 
-      Map.get(voted_for, :name) == category.winner.name ->
+      Map.get(voted_for, :id) == category.winner.id ->
         "bg-green-300"
 
       true ->
@@ -134,6 +141,6 @@ defmodule AwardsVoter.Web.BallotView do
     ballot_1_voted_for = get_voted_for_contestant(ballot, category)
     ballot_2_voted_for = get_voted_for_contestant(other_ballot, category)
 
-    Map.get(ballot_1_voted_for, :name) != Map.get(ballot_2_voted_for, :name)
+    Map.get(ballot_1_voted_for, :id) != Map.get(ballot_2_voted_for, :id)
   end
 end

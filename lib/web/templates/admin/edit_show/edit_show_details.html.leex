@@ -5,6 +5,20 @@
   <%= label f, :family, "Award show family (confirm before reusing past descriptions)" %>
   <%= select f, :family, [{"Not assigned", ""}, {"Grammy", "Grammy"}, {"Game Awards", "Game Awards"}] %>
 
+  <fieldset>
+    <legend>Show subject tags</legend>
+    <% suggested_tags = AwardsVoter.Context.Models.Show.suggested_subject_tags(@show_changeset.data) %>
+    <p>Select all that apply. Suggested for this family: <%= if suggested_tags == [], do: "none", else: Enum.join(suggested_tags, ", ") %>.</p>
+    <p>Tags guide automatic detail searches; TV, Film and Books do not yet have automatic presets.</p>
+    <input type="hidden" name="show[subject_tags][]" value="" />
+    <%= for tag <- AwardsVoter.Context.Models.Show.subject_tags() do %>
+      <label class="inline-flex items-center gap-1 mr-3">
+        <input type="checkbox" name="show[subject_tags][]" value="<%= tag %>" <%= if tag in (Ecto.Changeset.get_field(@show_changeset, :subject_tags) || []), do: "checked" %> />
+        <%= tag %>
+      </label>
+    <% end %>
+  </fieldset>
+
   <%= label f, :published?, "Is Show Published?" %>
   <%= select f, :published?, [true, false] %>
 

@@ -9,10 +9,21 @@ defmodule AwardsVoter.Context.MusicSearchCache do
     GenServer.start_link(__MODULE__, opts, name: Keyword.get(opts, :name, __MODULE__))
   end
 
-  def get(key, server \\ __MODULE__), do: GenServer.call(server, {:get, key})
+  def get(key, server \\ __MODULE__) do
+    if server == __MODULE__ and Process.get(:durable_enrichment_cache) do
+      AwardsVoter.Context.EnrichmentCache.get(key)
+    else
+      GenServer.call(server, {:get, key})
+    end
+  end
 
-  def put(key, candidates, server \\ __MODULE__),
-    do: GenServer.call(server, {:put, key, candidates})
+  def put(key, candidates, server \\ __MODULE__) do
+    if server == __MODULE__ and Process.get(:durable_enrichment_cache) do
+      AwardsVoter.Context.EnrichmentCache.put(key, candidates)
+    else
+      GenServer.call(server, {:put, key, candidates})
+    end
+  end
 
   @impl true
   def init(opts) do

@@ -19,6 +19,8 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
            sources: sources,
            source_key: matching_source(sources, show.name),
            scope: scope(params),
+           search_saved_trailers: false,
+           refresh_achievements: false,
            preview: nil,
            review_selections: nil,
            review_descriptions: %{},
@@ -42,9 +44,10 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
     ~H"""
     <section id="enrichment-page" phx-hook="EnrichmentFetchGuard" data-fetching={to_string(@loading)} class="py-4 px-4 sm:px-10 max-w-4xl mx-auto text-left" style="overflow-wrap: anywhere;">
       <a href={"/admin/shows/#{@show.id}"} data-confirm={if @preview && !@loading, do: "Leave without saving the review?"} class="text-blue-700 border-b border-blue-700 font-semibold">Back to show</a>
+      <a href={"/admin/shows/#{@show.id}/details/automatic"} class="ml-3 text-blue-700 underline">Find missing details automatically</a>
       <h1 class="text-2xl font-bold mt-4 mb-3">Fetch details: {@show.name}</h1>
       <p class="mb-4">Review suggestions before saving. Existing values are not replaced unless you select a replacement.</p>
-      <form phx-submit="fetch" class="bg-white border border-gray-300 rounded-lg p-4">
+      <form id="details-fetch" phx-submit="fetch" phx-change="change_fetch_options" class="bg-white border border-gray-300 rounded-lg p-4">
         <label for="enrichment-source" class="block font-semibold mb-1">Nomination source</label>
         <select id="enrichment-source" name="source" required class="w-full rounded">
           <option value="">Choose a source</option>
@@ -64,7 +67,12 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
             <% end %>
           <% end %>
         </select>
-        <label class="block mt-4"><input type="checkbox" name="search_saved_trailers" value="1" /> Also search YouTube when a matching nominee already has a saved video (trailer sources only)</label>
+        <%= if @source_key in ["movie-trailers", "game-trailers"] do %>
+          <label class="block mt-4"><input type="checkbox" name="search_saved_trailers" value="1" checked={@search_saved_trailers} /> Also search YouTube when a matching nominee already has a saved video</label>
+        <% end %>
+        <%= if @source_key in ["wikidata-awards", "igdb-games", "tmdb-movie", "tmdb-tv"] do %>
+          <label class="block mt-4"><input type="checkbox" name="refresh_achievements" value="1" checked={@refresh_achievements} /> Fetch fresh suggestions instead of relying on cached or previously approved details</label>
+        <% end %>
         <button type="submit" disabled={@loading} data-confirm={if @preview, do: "Fetch again and discard this review?"} class="bg-yellow-500 rounded px-4 py-2 font-bold mt-4">Fetch details</button>
       </form>
       <%= if @loading && !@preview do %>
@@ -76,7 +84,8 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
           <h2 class="text-xl font-bold">Review suggestions</h2>
           <%= if Map.get(@preview.source, :type) == :achievement do %>
             <p>Provider results may be incomplete or incorrect. Check that each linked candidate is the correct nominee and explicitly select each fact to save.</p>
-            <p class="mt-2">Up to 10 nominees are fetched at a time; choose a smaller scope to continue. <%= case @preview.source.provider do %><% :wikidata -> %>Wikidata requires a saved English Wikipedia link.<% :igdb -> %>IGDB returns up to five candidates per nominee.<% _ -> %>TMDB returns up to three candidates per nominee.<% end %></p>
+            <p class="mt-2">Up to 10 new nominee lookups per fetch; cached results and previously approved details for a matching nominee can be reviewed without another lookup. Successful results are cached for up to 24 hours or until restart. <%= case @preview.source.provider do %><% :wikidata -> %>Wikidata requires a saved English Wikipedia link.<% :igdb -> %>IGDB returns up to five candidates per nominee.<% _ -> %>TMDB returns up to three candidates per nominee.<% end %></p>
+            <p class="mt-2" role="status">This fetch: {@preview.achievement_state.saved_hits} nominees with previously approved details, {@preview.achievement_state.cache_hits} cache hits, {@preview.achievement_state.requests} new lookups.</p>
             <%= if @preview.source.provider == :tmdb_movie do %>
               <p class="mt-2">When a TMDB candidate lacks revenue, the saved English Wikipedia article is checked as a fallback. Verify the article matches the film. Metacritic is not an automatic box-office source; <a href="https://www.metacritic.com/" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline">open Metacritic</a> to check it manually.</p>
             <% end %>
@@ -244,6 +253,23 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
   def handle_event("fetch", _params, %{assigns: %{loading: true}} = socket),
     do: {:noreply, assign(socket, error: "Wait for the current fetch to finish.")}
 
+  def handle_event("change_fetch_options", _params, %{assigns: %{loading: true}} = socket),
+    do: {:noreply, socket}
+
+  def handle_event(
+        "change_fetch_options",
+        %{"source" => source, "scope" => scope} = params,
+        socket
+      ) do
+    {:noreply,
+     assign(socket,
+       source_key: source,
+       scope: scope_string(scope),
+       search_saved_trailers: params["search_saved_trailers"] == "1",
+       refresh_achievements: params["refresh_achievements"] == "1"
+     )}
+  end
+
   def handle_event("fetch", %{"source" => source, "scope" => scope} = params, socket) do
     if Map.has_key?(socket.assigns.sources, source) do
       show = socket.assigns.show
@@ -270,7 +296,8 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
            source,
            scope,
            fn current, total -> send(parent, {:details_progress, current, total}) end,
-           search_saved_trailers: params["search_saved_trailers"] == "1"
+           search_saved_trailers: params["search_saved_trailers"] == "1",
+           refresh_achievements: params["refresh_achievements"] == "1"
          )
        end)}
     else
@@ -342,6 +369,9 @@ defmodule AwardsVoter.Web.AdminShowEnrichment do
 
   def handle_async(:details, {:ok, {:ok, preview}}, socket),
     do: {:noreply, assign(socket, preview: preview, loading: false)}
+
+  def handle_async(:details, {:ok, {:error, %{message: message}}}, socket),
+    do: {:noreply, assign(socket, error: message, loading: false)}
 
   def handle_async(:details, {:ok, {:error, message}}, socket),
     do: {:noreply, assign(socket, error: message, loading: false)}

@@ -88,6 +88,24 @@ defmodule AwardsVoter.Context.IgdbAchievementsTest do
     end
   end
 
+  test "preserves a provider retry deadline" do
+    request = fn
+      :post, "https://id.twitch.tv/oauth2/token", _, _, _ ->
+        {:ok, 200, [], ~s({"access_token":"token"})}
+
+      :post, "https://api.igdb.com/v4/games", _, _, _ ->
+        {:ok, 429, [{"retry-after", "75"}], ""}
+
+      :post, "https://id.twitch.tv/oauth2/revoke", _, _, _ ->
+        {:ok, 200, [], ""}
+    end
+
+    assert {:error, %{message: message, retry_after: 75}} =
+             IgdbAchievements.fetch("Game", "id", "secret", request, & &1.())
+
+    assert message =~ "429"
+  end
+
   test "retries empty searches using the game title and explains the fallback" do
     for {nominee, title} <- [
           {"007 First Light – IO Interactive", "007 First Light"},

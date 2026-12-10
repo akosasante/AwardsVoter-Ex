@@ -9,12 +9,15 @@ defmodule AwardsVoter.Context.Models.Show do
   alias AwardsVoter.Context.Models.Category
   alias Ecto.Changeset
 
+  @subject_tags ["TV", "Film", "Video Games", "Books", "Music"]
+
   @primary_key {:id, :binary_id, autogenerate: false}
 
   @type t :: %__MODULE__{
           id: String.t() | nil,
           name: String.t() | nil,
           family: String.t() | nil,
+          subject_tags: list(String.t()),
           description: String.t() | nil,
           air_datetime: String.t() | nil,
           categories: list(Category.t()),
@@ -26,6 +29,7 @@ defmodule AwardsVoter.Context.Models.Show do
   embedded_schema do
     field :name, :string
     field :family, :string
+    field :subject_tags, {:array, :string}, default: []
     field :description, :string
     field :air_datetime, :string
     field :voting_enabled?, :boolean, default: false
@@ -40,14 +44,26 @@ defmodule AwardsVoter.Context.Models.Show do
       :id,
       :name,
       :family,
+      :subject_tags,
       :description,
       :air_datetime,
       :voting_enabled?,
       :published?
     ])
     |> validate_required([:name])
+    |> validate_change(:subject_tags, fn :subject_tags, tags ->
+      if Enum.all?(tags, &(&1 in @subject_tags)) and length(tags) == length(Enum.uniq(tags)),
+        do: [],
+        else: [subject_tags: "contains an unsupported or duplicate tag"]
+    end)
     |> cast_embed(:categories)
   end
+
+  def subject_tags, do: @subject_tags
+
+  def suggested_subject_tags(%Show{family: "Game Awards"}), do: ["Video Games"]
+  def suggested_subject_tags(%Show{family: "Grammy"}), do: ["Music"]
+  def suggested_subject_tags(%Show{}), do: []
 
   @spec to_changeset(Show.t()) :: Changeset.t()
   def to_changeset(%Show{} = show) do
@@ -78,12 +94,31 @@ defmodule AwardsVoter.Context.Models.Show do
     end
   end
 
-  def add_id(%Show{id: id} = show) when is_nil(id) do
-    %Show{show | id: Ecto.UUID.generate()}
-  end
-
   def add_id(%Show{} = show) do
-    show
+    categories =
+      Enum.map(show.categories, fn category ->
+        contestants = Enum.map(category.contestants, &%{&1 | id: &1.id || Ecto.UUID.generate()})
+
+        winner =
+          if category.winner,
+            do:
+              Enum.find(
+                contestants,
+                &if(category.winner.id,
+                  do: &1.id == category.winner.id,
+                  else: &1.name == category.winner.name
+                )
+              )
+
+        %{
+          category
+          | id: category.id || Ecto.UUID.generate(),
+            contestants: contestants,
+            winner: winner
+        }
+      end)
+
+    %{show | id: show.id || Ecto.UUID.generate(), categories: categories}
   end
 
   def to_map(%Show{} = show) do

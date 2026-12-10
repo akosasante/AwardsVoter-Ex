@@ -76,8 +76,8 @@ defmodule AwardsVoter.Context.NominationImport do
       :error ->
         {:error, "Unsupported award show."}
 
-      {:ok, status, _, _body} ->
-        {:error, "Wikipedia returned HTTP #{status}."}
+      {:ok, status, headers, _body} ->
+        AwardsVoter.Context.ProviderRetry.error("Wikipedia returned HTTP #{status}.", headers)
 
       {:error, reason} when is_binary(reason) ->
         {:error, reason}
