@@ -28,7 +28,7 @@ jobs:
         version-type: strict
     - uses: actions/setup-node@v4
       with:
-        node-version: '26.13.1'
+        node-version: '26.15.0'
     - name: Install Dependencies
       run: |
         mix local.rebar --force
